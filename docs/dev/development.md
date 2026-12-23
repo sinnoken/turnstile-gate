@@ -49,7 +49,7 @@ Pushes to `main` make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:la
 | `test` | `gofmt`, `go vet`, `go test -race`, `govulncheck` (with the Go version from `go.mod`), build |
 | `image` | Multi-arch image pushed to GHCR (`main` → `:latest`; `v*` tag → versioned image) |
 | `routeros-tar` | tar files for RouterOS import for `arm64`, `armv7` and `amd64`, only on `v*` tags or when started manually |
-| `release` | Creates a Release with the tar files and SHA-256 checksums, only on `v*` tags |
+| `release` | Attaches the tar files and SHA-256 checksums to the Release, only on `v*` tags; keeps its notes, so write them when creating it with `gh release create` |
 
 Changes only in documentation do not trigger a build, except `docs/configuration.md`, which a test reads. A newer push to the same branch cancels the build still running; tag builds are never cancelled.
 
