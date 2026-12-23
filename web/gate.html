@@ -40,7 +40,8 @@ section{background:#340d50;border-color:#340d50}
 <script>
 function say(t){document.getElementById("st").textContent=t}
 function loaded(){say("確認你不是機器人後，就會自動前往網站。")}
+function failed(){say("驗證元件載入失敗，請關閉廣告封鎖或檢查網路，再重新整理。")}
 function ok(){say("確認完成！正在前往網站…");document.getElementById("f").submit()}
 </script>
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=loaded" defer></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=loaded" onerror="failed()" defer></script>
 </body></html>
