@@ -31,10 +31,12 @@ tr -d '\r' < main.go > /tmp/x.go && gofmt -l /tmp/x.go
 
 | job | What it does |
 |---|---|
-| `test` | `go vet`, `go test -race`, `govulncheck`, build |
+| `test` | `gofmt`, `go vet`, `go test -race`, `govulncheck` (with the Go version from `go.mod`), build |
 | `image` | Multi-arch image pushed to GHCR (`main` → `:latest`; `v*` tag → versioned image) |
-| `routeros-tar` | tar files for RouterOS import for `arm64`, `armv7` and `amd64` |
+| `routeros-tar` | tar files for RouterOS import for `arm64`, `armv7` and `amd64`, only on `v*` tags or when started manually |
 | `release` | Creates a Release with the tar files and SHA-256 checksums, only on `v*` tags |
+
+Changes only in `docs/` do not trigger a build. A newer push to the same branch cancels the build still running; tag builds are never cancelled.
 
 A weekly scheduled rebuild picks up fixes in Go and the base image. Actions are pinned to full commit SHAs (version in a comment) and updated weekly by dependabot.
 

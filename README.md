@@ -134,7 +134,7 @@ docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t turnstile
 docker buildx build --platform linux/arm64 -o type=docker,dest=turnstile-gate-arm64.tar .
 ```
 
-Pushes to `main` make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:latest`. Pushing a `v*` tag also publishes a versioned image (e.g. `:1.0.0`, useful for [rolling back](docs/deploy-mikrotik.md#rolling-back)) and creates a [Release](https://github.com/sinnoken/turnstile-gate/releases) with tar files that RouterOS can import directly for `arm64`, `armv7` and `amd64`, plus SHA-256 checksums.
+Pushes to `main` (except changes only in `docs/`) make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:latest`. Pushing a `v*` tag also publishes a versioned image (e.g. `:1.0.0`, useful for [rolling back](docs/deploy-mikrotik.md#rolling-back)) and creates a [Release](https://github.com/sinnoken/turnstile-gate/releases) with tar files that RouterOS can import directly for `arm64`, `armv7` and `amd64`, plus SHA-256 checksums.
 
 To change the code or send a PR, see the [developer documentation](docs/dev/development.md).
 
