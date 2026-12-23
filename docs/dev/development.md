@@ -10,6 +10,8 @@ For people building it themselves, changing the code or sending a PR.
 
 ## Commands
 
+Run these before committing code; `gofmt`, `vet`, the tests and the arm64 build must all pass:
+
 ```bash
 go vet ./...
 go test ./...                              # needs no environment variables
@@ -24,6 +26,8 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null .   # the router's t
 ```bash
 tr -d '\r' < main.go > /tmp/x.go && gofmt -l /tmp/x.go
 ```
+
+When the handler, listener, blocking or blocklist changes, also test end to end: start the gate in HTTP mode (no certificate) and use `curl` to check the affected cases, for example that a mismatched `Host` returns `421`, the verification page returns `200` with its security headers, and `/blocklist.json` returns valid JSON.
 
 ## Building
 
