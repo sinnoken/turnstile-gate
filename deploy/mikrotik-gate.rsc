@@ -1,5 +1,5 @@
 # turnstile-gate on MikroTik RouterOS v7 (e.g. RB5009 / arm64)
-# Documentation: docs/deploy-mikrotik.md; purpose and defaults of each environment variable: see "Configuration" in README.md
+# Documentation: docs/deploy-mikrotik.md; purpose and defaults of each environment variable: see docs/configuration.md
 # Usage: edit the variables below -> upload to the router -> /import mikrotik-gate.rsc
 # The comment or name of every added item contains "gate", so it is easy to find/remove later (the script is identified by its name gate-blocklist)
 {
@@ -119,7 +119,7 @@
 /container/envs/add list=gate key=UPSTREAM_SERVER_NAME value=$domain
 /container/envs/add list=gate key=ALLOWED_HOSTS     value=$domain
 /container/envs/add list=gate key=BLOCKLIST_LISTEN  value="172.17.0.2:9090"
-# Other variables (CERT_FILE, KEY_FILE, GOMEMLIMIT, SESSION_HOURS, etc.) use their defaults; see "Configuration" in README.md
+# Other variables (CERT_FILE, KEY_FILE, GOMEMLIMIT, SESSION_HOURS, etc.) use their defaults; see docs/configuration.md
 /container/mounts/add list=gate-cert src="$disk/gate/cert" dst=/cert mode=ro
 /container/add remote-image=$image check-certificate=yes interface=veth-gate envlists=gate \
     mountlists=gate-cert root-dir="$disk/gate/root" dns=172.17.0.1 \

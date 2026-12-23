@@ -1,6 +1,6 @@
 # Development and testing
 
-For people changing the code or sending a PR. To just build the binary or image, see [README Building](../../README.md#building).
+For people building it themselves, changing the code or sending a PR.
 
 ## Principles
 
@@ -25,7 +25,22 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null .   # the router's t
 tr -d '\r' < main.go > /tmp/x.go && gofmt -l /tmp/x.go
 ```
 
+## Building
+
+```bash
+# Local
+CGO_ENABLED=0 go build -ldflags="-s -w" -o turnstile-gate .
+
+# Multi-arch image
+docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t turnstile-gate .
+
+# tar for RouterOS
+docker buildx build --platform linux/arm64 -o type=docker,dest=turnstile-gate-arm64.tar .
+```
+
 ## CI
+
+Pushes to `main` make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:latest`. Pushing a `v*` tag also publishes a versioned image (e.g. `:1.0.0`, useful for [rolling back](../deploy-mikrotik.md#rolling-back)) and creates a [Release](https://github.com/sinnoken/turnstile-gate/releases) with tar files that RouterOS can import directly for `arm64`, `armv7` and `amd64`, plus SHA-256 checksums.
 
 `.github/workflows/build.yml`:
 
@@ -36,7 +51,7 @@ tr -d '\r' < main.go > /tmp/x.go && gofmt -l /tmp/x.go
 | `routeros-tar` | tar files for RouterOS import for `arm64`, `armv7` and `amd64`, only on `v*` tags or when started manually |
 | `release` | Creates a Release with the tar files and SHA-256 checksums, only on `v*` tags |
 
-Changes only in `docs/` do not trigger a build. A newer push to the same branch cancels the build still running; tag builds are never cancelled.
+Changes only in documentation do not trigger a build, except `docs/configuration.md`, which a test reads. A newer push to the same branch cancels the build still running; tag builds are never cancelled.
 
 A weekly scheduled rebuild picks up fixes in Go and the base image. Actions are pinned to full commit SHAs (version in a comment) and updated weekly by dependabot.
 
@@ -60,7 +75,7 @@ The heading font `web/fonts/gate-heading.woff2` is a subset containing only the 
    ```
 
    It reads the `<h1>`, checks that the font covers every character, and writes `gate-heading.woff2` and `gate-heading.txt`. Commit both; `TestHeadingFontMatchesPage` fails if the heading and `gate-heading.txt` differ.
-3. Rename the font URL `/__gate/h.woff2` (the route in `main.go`, `@font-face` in `web/gate.html`, and the endpoint table in the README). Browsers cache the font for a year, so returning visitors would otherwise keep the old subset.
+3. Rename the font URL `/__gate/h.woff2` (the route in `main.go`, `@font-face` in `web/gate.html`, and the endpoint table in `docs/configuration.md`). Browsers cache the font for a year, so returning visitors would otherwise keep the old subset.
 4. Rebuild and check the page in a browser in light and dark mode.
 
 ## Documentation
@@ -71,7 +86,8 @@ Each kind of specification is written in one document only ([index](../README.md
 
 | Document | Rule |
 |---|---|
-| `README.md` | Environment variables are described only in the "Configuration" table, which must match `main.go` (`TestReadmeEnvVars` compares them); other documents and example files only hold example values and link to it |
+| `README.md` | Introduction and quick start only; details go to the documents it links to |
+| `docs/configuration.md` | Environment variables are described only here, and the table must match `main.go` (`TestConfigDocEnvVars` compares them); other documents and example files only hold example values and link to it |
 | `docs/blocking.md` | Numbers and rules about blocking are written only here |
 | `docs/security.md` | Trade-offs and reasons only; link to `blocking.md` for behavior and to the deployment documents for steps |
 | `docs/deploy-mikrotik.md` | RouterOS commands are written only here (matching `deploy/mikrotik-gate.rsc`); does not restate gate behavior or variable semantics |

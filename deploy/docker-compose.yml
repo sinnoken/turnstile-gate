@@ -1,6 +1,6 @@
 # For ordinary Docker hosts (e.g. Container Manager on a NAS).
 # For MikroTik RouterOS see docs/deploy-mikrotik.md instead
-# Variables and defaults are described in README.md "Configuration"; only example values here
+# Variables and defaults are described in docs/configuration.md; only example values here
 services:
   gate:
     image: ghcr.io/sinnoken/turnstile-gate:latest   # or use build: ..

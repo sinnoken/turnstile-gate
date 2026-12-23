@@ -21,17 +21,6 @@ It is meant for **web interfaces whose code you cannot change**, such as Synolog
 
 ## How it works
 
-```
-                     ┌──────── Cloudflare (human check only) ────────┐
-                     │                                               │
-        (2) challenge runs in the browser,             (4) siteverify (server to server)
-            returns a token                                          │
-                     │                                               │
-browser ──(1) HTTPS──→ turnstile-gate ──(5) forwarded only if passed──→ upstream (DSM etc.)
-        ←── page ────    │  (3) token submitted                        (not exposed)
-                         └─ issues an HMAC-signed cookie; passes until it expires
-```
-
 1. The browser connects without a valid cookie → redirected to the verification page `/__gate`
 2. The Turnstile widget on the page talks to Cloudflare in the browser and, if the visitor is judged human, returns a one-time token
 3. The browser submits the token to `/__gate/verify`
@@ -40,7 +29,7 @@ browser ──(1) HTTPS──→ turnstile-gate ──(5) forwarded only if pass
 
 Non-browser requests (XHR, API) without a cookie get `401` directly and never receive HTML.
 
-> **It stops bots, not people.** A person gets through with one click, so account security still depends on the password and 2FA of the upstream service. See [Security model](docs/security.md).
+> **It stops bots, not people.** A person gets through with one click, so account security still depends on the password and 2FA of the upstream service. See [Security model](docs/security.md) for details and a diagram.
 
 ## Quick start
 
@@ -68,75 +57,23 @@ docker run -d --name turnstile-gate -p 8443:8443 \
 
 Forward WAN port `443` on the router to port `8443` on this host, and **do not expose the port of the upstream service itself**. Opening `https://your-domain/` should show the verification page first.
 
+All settings are in [Configuration](docs/configuration.md).
+
 > Keep `GATE_KEY` fixed; if it changes on every restart, everyone's cookie becomes invalid.
 
-## Configuration
+## Documentation
 
-Everything is set through environment variables. This table is the only description of them; other documents and example files contain example values and link here.
-
-| Variable | Required | Default | Description |
-|---|:-:|---|---|
-| `TURNSTILE_SITEKEY` | ✅ | | Turnstile Site Key |
-| `TURNSTILE_SECRET` | ✅ | | Turnstile Secret Key |
-| `GATE_KEY` | ✅ | | Key that signs the cookie; `openssl rand -hex 32` is recommended |
-| `UPSTREAM` | ✅ | | Upstream address, e.g. `https://192.168.1.10:5001` |
-| `UPSTREAM_INSECURE` | | off | `1` = do not verify the upstream certificate (when it is self-signed) |
-| `UPSTREAM_SERVER_NAME` | | | Verify the upstream certificate against this domain name (when `UPSTREAM` uses an IP but the certificate is for a domain, e.g. a Let's Encrypt certificate on DSM). `UPSTREAM_INSECURE` is ignored when this is set |
-| `ALLOWED_HOSTS` | | no check | Allowed domains, comma-separated, case-insensitive, ignoring the port and a trailing `.`. Any other `Host` gets `421`. In HTTPS mode it also enables strict SNI: if the SNI is not listed (e.g. scanners connecting by IP), the handshake is aborted and no certificate is sent. **Strongly recommended** |
-| `LISTEN` | | `:8443` | Listen address |
-| `CERT_FILE` / `KEY_FILE` | | `/cert/fullchain.pem` / `/cert/privkey.pem` | PEM certificate and private key. When neither is set, these two files under `/cert` are used if present; if they are not found, the gate listens over HTTP |
-| `SESSION_HOURS` | | `12` | Hours the cookie stays valid after verification |
-| `BYPASS_PREFIXES` | | | Path prefixes that skip verification, comma-separated, e.g. `/webdav/` (ending with `/` is recommended). Paths containing a `..` segment after decoding (e.g. `/webdav/%2e%2e/...`) are not let through |
-| `TRUST_CF_HEADER` | | off | `1` = trust `CF-Connecting-IP`. **Enable only behind the Cloudflare proxy or Tunnel**; when directly exposed this header can be forged |
-| `GOMEMLIMIT` | | `48MiB` | Soft memory limit of the Go runtime (default set by the image) |
-| `LOG_LEVEL` | | `info` | `debug`, `info`, `warn`, `error` (case-insensitive; any other value makes startup fail). `debug` logs every request, so use it only while troubleshooting |
-| `BLOCKLIST_LISTEN` | | disabled | Listen address for the blocklist JSON (`GET /blocklist.json`) that a router pulls, e.g. `172.17.0.2:9090`. **Internal addresses only**; never forward it to the internet |
-
-### Endpoints
-
-| Path | Description |
+| Topic | Document |
 |---|---|
-| `GET /__gate` | Verification page |
-| `POST /__gate/verify` | Receives the token, calls siteverify, issues the cookie (body limit 8 KB) |
-| `GET /__gate/h.woff2` | Heading font of the verification page |
-| Anything else | Valid cookie → forwarded; otherwise browsers are redirected to the verification page and other requests get `401`. A `Host` not in `ALLOWED_HOSTS` gets `421` |
-| `GET /blocklist.json` | Blocklist, served only on the separate `BLOCKLIST_LISTEN` address (format in [Blocklist JSON](docs/blocking.md#blocklist-json)) |
+| Environment variables and endpoints | [Configuration](docs/configuration.md) |
+| Who gets blocked, for how long, how to unblock | [Blocking](docs/blocking.md) |
+| What it stops and what it does not, FAQ | [Security model and FAQ](docs/security.md) |
+| Running it on a MikroTik router | [MikroTik RouterOS v7 container](docs/deploy-mikrotik.md) |
+| Running it with Docker / NAS Container Manager | [`deploy/docker-compose.yml`](deploy/docker-compose.yml) |
+| Automatic certificates from Synology DSM | [Certificate sync](docs/cert-sync-dsm.md) |
+| Building it yourself, changing the code | [Developer documentation](docs/dev/development.md) |
 
-Requests sent to the upstream carry `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`; WebSocket is forwarded normally.
-
-### Blocking
-
-- **Blocked**: only IPs that are certainly not human, i.e. those that send a malformed `__gate` cookie, or an empty, forged or other-site Turnstile token; repeat offenders are blocked longer (see [Block duration](docs/blocking.md#block-duration)).
-- **Not blocked**: no cookie, an expired cookie, a rotated `GATE_KEY`, or a mismatched SNI or `Host`; private IPs (connections from your home LAN) are never blocked.
-- **When blocked**: connections are closed right away (or get `403`). With `BLOCKLIST_LISTEN` set, the router can drop them at the edge.
-- **False positives**: restarting the container clears the block table; on the router also delete the address-list entries. Steps in [Unblocking](docs/blocking.md#unblocking-false-positives); to see who is blocked, see [Finding out who is blocked](docs/blocking.md#finding-out-who-is-blocked).
-
-## Deployment guides
-
-- [MikroTik RouterOS v7 container](docs/deploy-mikrotik.md): network isolation, NAT and rate limiting in one go
-- [Sync the Let's Encrypt certificate automatically from Synology DSM](docs/cert-sync-dsm.md)
-- Ordinary Docker / NAS Container Manager: [`deploy/docker-compose.yml`](deploy/docker-compose.yml)
-
-All user documentation is listed in [docs/README.md](docs/README.md).
-
-## Building
-
-To build the binary or image yourself:
-
-```bash
-# Local
-CGO_ENABLED=0 go build -ldflags="-s -w" -o turnstile-gate .
-
-# Multi-arch image
-docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t turnstile-gate .
-
-# tar for RouterOS
-docker buildx build --platform linux/arm64 -o type=docker,dest=turnstile-gate-arm64.tar .
-```
-
-Pushes to `main` (except changes only in `docs/`) make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:latest`. Pushing a `v*` tag also publishes a versioned image (e.g. `:1.0.0`, useful for [rolling back](docs/deploy-mikrotik.md#rolling-back)) and creates a [Release](https://github.com/sinnoken/turnstile-gate/releases) with tar files that RouterOS can import directly for `arm64`, `armv7` and `amd64`, plus SHA-256 checksums.
-
-To change the code or send a PR, see the [developer documentation](docs/dev/development.md).
+Images are published to `ghcr.io/sinnoken/turnstile-gate`; [Releases](https://github.com/sinnoken/turnstile-gate/releases) also contain tar files for RouterOS.
 
 ## Limitations
 
@@ -145,10 +82,6 @@ To change the code or send a PR, see the [developer documentation](docs/dev/deve
 - **Non-browser clients** (mobile apps, WebDAV, sync tools) cannot pass the verification page; let them through with `BYPASS_PREFIXES` (which means no protection) or use a VPN.
 - **When the cookie expires**, API requests from single-page apps that are already open (such as DSM) get `401`; reload the page.
 - The gate itself does no rate limiting; leave that to the router firewall ([example](docs/deploy-mikrotik.md#rate-limiting)).
-
-## FAQ
-
-See [Security model and FAQ](docs/security.md): Why not put Turnstile directly into the DSM login page? Do I still need this with Tunnel? Are there cross-site problems?
 
 ## License
 

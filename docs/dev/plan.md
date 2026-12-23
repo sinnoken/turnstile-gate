@@ -1,6 +1,6 @@
 # Development plan: turnstile-gate
 
-Current behavior of the gate: for blocking see [docs/blocking.md](../blocking.md), for features and environment variables see the [README](../../README.md), for deployment see [docs/deploy-mikrotik.md](../deploy-mikrotik.md). For the decoy login page (optional) see [decoy.md](decoy.md).
+Current behavior of the gate: for blocking see [docs/blocking.md](../blocking.md), for features see the [README](../../README.md), for environment variables see [docs/configuration.md](../configuration.md), for deployment see [docs/deploy-mikrotik.md](../deploy-mikrotik.md). For the decoy login page (optional) see [decoy.md](decoy.md).
 
 ## 1. Scope
 

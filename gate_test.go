@@ -925,14 +925,14 @@ func codeEnvVars(t *testing.T, src []byte) (names map[string]bool, helpers []str
 	return names, helpers
 }
 
-// Variable names in the first column of the README "## Configuration" table (up to the next heading)
-func readmeEnvVars(readme string) map[string]bool {
+// Variable names in the first column of the "## Environment variables" table in docs/configuration.md (up to the next heading)
+func docEnvVars(md string) map[string]bool {
 	names := map[string]bool{}
 	in := false
 	nameRe := regexp.MustCompile("`([A-Z][A-Z0-9_]*)`")
-	for _, line := range strings.Split(strings.ReplaceAll(readme, "\r\n", "\n"), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n") {
 		if strings.HasPrefix(line, "#") {
-			in = strings.TrimSpace(line) == "## Configuration"
+			in = strings.TrimSpace(line) == "## Environment variables"
 			continue
 		}
 		if !in || !strings.HasPrefix(line, "| `") {
@@ -946,7 +946,7 @@ func readmeEnvVars(readme string) map[string]bool {
 	return names
 }
 
-// Differences: read by the code but missing in the README, and listed in the README but not read by the code
+// Differences: read by the code but missing in the docs, and listed in the docs but not read by the code
 func envVarDrift(code, doc map[string]bool) (missing, extra []string) {
 	// Read by the Go runtime, not by main.go
 	runtimeVars := map[string]bool{"GOMEMLIMIT": true}
@@ -965,35 +965,35 @@ func envVarDrift(code, doc map[string]bool) (missing, extra []string) {
 	return
 }
 
-func TestReadmeEnvVars(t *testing.T) {
+func TestConfigDocEnvVars(t *testing.T) {
 	src, err := os.ReadFile("main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	readme, err := os.ReadFile("README.md")
+	md, err := os.ReadFile("docs/configuration.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	code, helpers := codeEnvVars(t, src)
-	doc := readmeEnvVars(string(readme))
+	doc := docEnvVars(string(md))
 	if len(code) == 0 || len(doc) == 0 {
 		t.Fatalf("no variables parsed: code=%v doc=%v", code, doc)
 	}
 	t.Logf("helpers=%v code=%d doc=%d", helpers, len(code), len(doc))
 	missing, extra := envVarDrift(code, doc)
 	if len(missing) > 0 {
-		t.Errorf("read by main.go but missing in the README configuration table: %v", missing)
+		t.Errorf("read by main.go but missing in docs/configuration.md: %v", missing)
 	}
 	if len(extra) > 0 {
-		t.Errorf("listed in the README configuration table but not read by main.go: %v", extra)
+		t.Errorf("listed in docs/configuration.md but not read by main.go: %v", extra)
 	}
 
 	// Make sure the comparison really detects drift: rename one row
-	renamed := strings.Replace(string(readme), "| `LISTEN` |", "| `LISTEN_ADDR` |", 1)
-	if renamed == string(readme) {
-		t.Fatal("LISTEN row not found in README")
+	renamed := strings.Replace(string(md), "| `LISTEN` |", "| `LISTEN_ADDR` |", 1)
+	if renamed == string(md) {
+		t.Fatal("LISTEN row not found in docs/configuration.md")
 	}
-	missing, extra = envVarDrift(code, readmeEnvVars(renamed))
+	missing, extra = envVarDrift(code, docEnvVars(renamed))
 	if fmt.Sprint(missing, extra) != "[LISTEN] [LISTEN_ADDR]" {
 		t.Errorf("after rename: missing=%v extra=%v", missing, extra)
 	}

@@ -18,6 +18,19 @@
 
 **In one sentence: Turnstile decides whether it is a human, not whether it is you.** Authentication is up to the upstream's password and 2FA.
 
+## Request flow
+
+```
+                     ┌──────── Cloudflare (human check only) ────────┐
+                     │                                               │
+        (2) challenge runs in the browser,             (4) siteverify (server to server)
+            returns a token                                          │
+                     │                                               │
+browser ──(1) HTTPS──→ turnstile-gate ──(5) forwarded only if passed──→ upstream (DSM etc.)
+        ←── page ────    │  (3) token submitted                        (not exposed)
+                         └─ issues an HMAC-signed cookie; passes until it expires
+```
+
 ## Recommended layers
 
 | Layer | What it stops | Priority |

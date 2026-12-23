@@ -58,7 +58,7 @@ If B breaks (script error, gate not responding), A keeps working. All address-li
 
 ## Blocklist JSON
 
-Enabled only when `BLOCKLIST_LISTEN` is set (example: `172.17.0.2:9090`; for the variable, see [README Configuration](../README.md#configuration)). If it is not set, nothing listens.
+Enabled only when `BLOCKLIST_LISTEN` is set (example: `172.17.0.2:9090`; for the variable, see [Configuration](configuration.md)). If it is not set, nothing listens.
 
 ```
 GET /blocklist.json      Cache-Control: no-store; GET only
@@ -83,7 +83,7 @@ RouterOS `/tool/fetch output=user` reads back at most 64512 bytes (63 KiB); anyt
 
 ## Logs
 
-The level is set with `LOG_LEVEL` (see [README Configuration](../README.md#configuration)). Logs are written to stdout as JSON (`log/slog`), and RouterOS writes them to `/log` (`topics~"container"`). Every field is named and user-supplied strings are escaped automatically; cookie values and tokens are not logged.
+The level is set with `LOG_LEVEL` (see [Configuration](configuration.md)). Logs are written to stdout as JSON (`log/slog`), and RouterOS writes them to `/log` (`topics~"container"`). Every field is named and user-supplied strings are escaped automatically; cookie values and tokens are not logged.
 
 | `LOG_LEVEL` | What is logged |
 |---|---|
@@ -144,7 +144,7 @@ Order: restart the gate first, then remove the router entries. The other way rou
 
 ## TRUST_CF_HEADER
 
-With `TRUST_CF_HEADER=1` (for the variable, see [README Configuration](../README.md#configuration)), the source of the TCP connection is a Cloudflare node, and blocking it would block everyone. Therefore:
+With `TRUST_CF_HEADER=1` (for the variable, see [Configuration](configuration.md)), the source of the TCP connection is a Cloudflare node, and blocking it would block everyone. Therefore:
 
 - The listener layer **does not block**; the handler decides based on `CF-Connecting-IP` instead, and blocked IPs get `403`.
 - The router also sees Cloudflare nodes as the source. The real IPs in the list never connect to the router directly, so router-side blocking has no effect and does not need to be set up.

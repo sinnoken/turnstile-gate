@@ -4,10 +4,10 @@ on:
   push:
     branches: [main]
     tags: ["v*"]   # path filters do not apply to tags
-    # README.md is not ignored: TestReadmeEnvVars reads it
-    paths-ignore: ["docs/**"]
+    # Documentation does not affect the build, except the table TestConfigDocEnvVars reads
+    paths: ["**", "!README.md", "!docs/**", "docs/configuration.md"]
   pull_request:
-    paths-ignore: ["docs/**"]
+    paths: ["**", "!README.md", "!docs/**", "docs/configuration.md"]
   workflow_dispatch:
   # Weekly rebuild to pick up fixes in Go, alpine and the CA certificates
   schedule:

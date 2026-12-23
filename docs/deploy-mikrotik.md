@@ -56,7 +56,7 @@ Edit the variables at the top of `mikrotik-gate.rsc`:
 :local gateKey ""
 ```
 
-`domain` is the domain users connect to; it is used for `UPSTREAM_SERVER_NAME` and `ALLOWED_HOSTS`. `siteKey`, `secret` and `gateKey` are used for `TURNSTILE_SITEKEY`, `TURNSTILE_SECRET` and `GATE_KEY` respectively. For what each variable does, see [README Configuration](../README.md#configuration).
+`domain` is the domain users connect to; it is used for `UPSTREAM_SERVER_NAME` and `ALLOWED_HOSTS`. `siteKey`, `secret` and `gateKey` are used for `TURNSTILE_SITEKEY`, `TURNSTILE_SECRET` and `GATE_KEY` respectively. For what each variable does, see [Configuration](configuration.md).
 
 If `gateKey` is left empty, the import generates a random 64-character hex key with `:rndstr` and stores it in the container environment variables (`/container/envs/print where key=GATE_KEY`). To set your own, enter the output of `openssl rand -hex 32`; it is used as is.
 When left empty, every re-import generates a new key and everyone has to verify once more. To keep the existing key, put it back in `gateKey` before re-importing.
@@ -222,7 +222,7 @@ The gate decides which IPs to block (for events and durations, see [blocking.md]
 
 | Item | Content |
 |---|---|
-| env | `BLOCKLIST_LISTEN=172.17.0.2:9090` (see [README Configuration](../README.md#configuration)), listens only on the container subnet. The WAN only forwards 443, so 9090 is not reachable from the internet |
+| env | `BLOCKLIST_LISTEN=172.17.0.2:9090` (see [Configuration](configuration.md)), listens only on the container subnet. The WAN only forwards 443, so 9090 is not reachable from the internet |
 | script `gate-blocklist` | Pulls the list with `/tool/fetch`, parses the JSON with `:deserialize`, and writes each IP to the address-list `gate-block` (IPv6 `/64`s, whose `ip` contains `:`, go to `/ipv6/firewall/address-list`; others go to `/ip/firewall/address-list`), with `timeout` = remaining seconds and comment = `gate: <event> #<strike>`; if the entry already exists, its timeout is updated |
 | scheduler `gate-blocklist` | Runs every 1 minute |
 | raw rule `gate: blocklist` | One each in `/ip/firewall/raw` and `/ipv6/firewall/raw`: `chain=prerouting in-interface-list=WAN src-address-list=gate-block action=drop` |
@@ -320,7 +320,7 @@ The envs, mounts, network and start on boot are all kept; only the image is repl
 /container/envs/add list=gate key=ALLOWED_HOSTS        value="your-domain"
 ```
 
-If `CERT_FILE`, `KEY_FILE`, `SESSION_HOURS` and `GOMEMLIMIT` are the same as the defaults in [README Configuration](../README.md#configuration), you can remove them and leave them unset.
+If `CERT_FILE`, `KEY_FILE`, `SESSION_HOURS` and `GOMEMLIMIT` are the same as the defaults in [Configuration](configuration.md), you can remove them and leave them unset.
 
 After the update, check that `/log/print where topics~"container"` has `"msg":"start"`, then open the verification page once from the internet and log in to DSM.
 
