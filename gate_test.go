@@ -209,6 +209,37 @@ func TestVerifyNoToken(t *testing.T) {
 	}
 }
 
+// Any website can make a visitor's browser submit a form here, so a submission from another site must not block the visitor
+func TestVerifyCrossSite(t *testing.T) {
+	for _, tc := range []struct {
+		site    string // Sec-Fetch-Site; empty: not sent
+		code    int
+		blocked bool
+	}{
+		{"cross-site", http.StatusForbidden, false},
+		{"same-site", http.StatusForbidden, false},
+		{"same-origin", http.StatusSeeOther, true},
+		{"", http.StatusSeeOther, true},
+	} {
+		t.Run("site="+tc.site, func(t *testing.T) {
+			freshBlocker(t)
+			r := httptest.NewRequest("POST", "/__gate/verify", strings.NewReader("next=/"))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if tc.site != "" {
+				r.Header.Set("Sec-Fetch-Site", tc.site)
+			}
+			rec := httptest.NewRecorder()
+			verify(rec, r)
+			if rec.Code != tc.code {
+				t.Errorf("status = %d, want %d", rec.Code, tc.code)
+			}
+			if got := blk.blocked(clientIP(r)); got != tc.blocked {
+				t.Errorf("blocked = %v, want %v", got, tc.blocked)
+			}
+		})
+	}
+}
+
 // Body not fully read (user left, connection dropped) or malformed: 400, no siteverify call, no block
 func TestVerifyBadBody(t *testing.T) {
 	freshBlocker(t)

@@ -364,6 +364,12 @@ func (serverLog) Write(p []byte) (int, error) {
 }
 
 func verify(w http.ResponseWriter, r *http.Request) {
+	// Another website can make a visitor's browser submit this form; it must not get the visitor blocked.
+	// Origin does not work here: the page's no-referrer policy makes its own submission send "null"
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+		http.Error(w, "cross-site request", http.StatusForbidden)
+		return
+	}
 	// A Turnstile token is about 2 KB; the form never needs more
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {
