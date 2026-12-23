@@ -6,7 +6,7 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
-  # 每週重建，帶入 Go、alpine、CA 憑證的修補版本
+  # Weekly rebuild to pick up fixes in Go, alpine and the CA certificates
   schedule:
     - cron: "0 3 * * 1"
 
@@ -24,10 +24,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: false   # 沒有外部依賴（無 go.sum），不需要快取
+          cache: false   # no external dependencies (no go.sum), nothing to cache
       - run: go vet ./...
       - run: go test -race ./...
-      # Go 團隊維護的 action，自動安裝最新的 govulncheck（舊版可能看不懂新版 Go 的語法而 panic）
+      # Maintained by the Go team; always installs the latest govulncheck (an old one may panic on newer Go syntax)
       - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
         with:
           repo-checkout: false
@@ -35,7 +35,7 @@ jobs:
           cache: false
       - run: CGO_ENABLED=0 go build -o /dev/null .
 
-  # 多架構映像推到 GHCR（PR 只建置不推送）
+  # Multi-arch image pushed to GHCR (PRs only build)
   image:
     needs: test
     runs-on: ubuntu-latest
@@ -68,13 +68,13 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # RouterOS 拉映像時不認得 attestation manifest，關掉
+          # RouterOS does not understand attestation manifests when pulling, so turn them off
           provenance: false
           sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # 給 RouterOS /container/add file=... 用的 docker-archive tar
+  # docker-archive tar for RouterOS /container/add file=...
   routeros-tar:
     needs: test
     if: github.event_name != 'pull_request'
@@ -107,7 +107,7 @@ jobs:
           path: turnstile-gate-${{ matrix.name }}.tar*
           retention-days: 14
 
-  # 打 tag（v1.2.3）時建立 Release，附上各架構 tar
+  # On a tag (v1.2.3), create a Release with the tar of each architecture
   release:
     needs: [image, routeros-tar]
     if: startsWith(github.ref, 'refs/tags/v')
@@ -118,7 +118,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
-          pattern: turnstile-gate-*   # 排除 build-push-action 自動上傳的 .dockerbuild 紀錄
+          pattern: turnstile-gate-*   # excludes the .dockerbuild records uploaded by build-push-action
           merge-multiple: true
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:

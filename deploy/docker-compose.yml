@@ -1,28 +1,28 @@
-# 一般 Docker 主機（例如 NAS 的 Container Manager）用。
-# MikroTik RouterOS 請改看 docs/deploy-mikrotik.md
-# 各變數的作用與預設值見 README.md「設定」；這裡只放範例值
+# For ordinary Docker hosts (e.g. Container Manager on a NAS).
+# For MikroTik RouterOS see docs/deploy-mikrotik.md instead
+# Variables and defaults are described in README.md "Configuration"; only example values here
 services:
   gate:
-    image: ghcr.io/sinnoken/turnstile-gate:latest   # 或改成 build: ..
+    image: ghcr.io/sinnoken/turnstile-gate:latest   # or use build: ..
     restart: unless-stopped
     ports:
-      - "8443:8443"          # 路由器：WAN 443 → 這台 8443
+      - "8443:8443"          # router: WAN 443 -> this host 8443
     volumes:
-      - ./cert:/cert:ro      # fullchain.pem、privkey.pem
+      - ./cert:/cert:ro      # fullchain.pem, privkey.pem
     environment:
       TURNSTILE_SITEKEY: "0x4AAAA..."
       TURNSTILE_SECRET: "0x4AAAA..."
-      GATE_KEY: ""             # 必填：貼上 openssl rand -hex 32 的結果，不要沿用範例字串
+      GATE_KEY: ""             # required: paste the output of openssl rand -hex 32, never reuse an example string
       UPSTREAM: "https://192.168.1.10:5001"
-      UPSTREAM_SERVER_NAME: "你的網域"
-      # UPSTREAM_INSECURE: "1"  # 取代上一行；不驗證後端憑證
-      ALLOWED_HOSTS: "你的網域"
-      # 以下為預設值，需要時才設：
+      UPSTREAM_SERVER_NAME: "your-domain"
+      # UPSTREAM_INSECURE: "1"  # replaces the line above; does not verify the upstream certificate
+      ALLOWED_HOSTS: "your-domain"
+      # Defaults; set only when needed:
       # CERT_FILE: "/cert/fullchain.pem"
       # KEY_FILE: "/cert/privkey.pem"
       # SESSION_HOURS: "12"
       # GOMEMLIMIT: "48MiB"
       # BYPASS_PREFIXES: "/webdav/"
-      # TRUST_CF_HEADER: "1"   # 直接對外時不要開
+      # TRUST_CF_HEADER: "1"   # do not enable when directly exposed
       # LOG_LEVEL: "info"
-      # BLOCKLIST_LISTEN: ""   # 只填內部位址，不要對外開 port
+      # BLOCKLIST_LISTEN: ""   # internal address only, never expose the port

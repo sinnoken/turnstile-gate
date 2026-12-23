@@ -1,88 +1,88 @@
-# 安全模型與 FAQ
+# Security model and FAQ
 
-## turnstile-gate 擋什麼、不擋什麼
+## What turnstile-gate stops and what it does not
 
-| 威脅 | 結果 | 說明 |
+| Threat | Result | Notes |
 |---|:-:|---|
-| 大量掃描、撞庫、暴力破解的 bot | ✅ | 主要用途 |
-| 用 IP 盲掃的掃描器 | ✅ | 設 `ALLOWED_HOSTS` 後 TLS 握手直接中斷（嚴格 SNI），拿不到憑證與網域；不入封鎖表 |
-| 偽造 cookie、偽造或重複送 token 的 bot | ✅ | 自動封鎖該 IP、累犯加重；可交給路由器在最外層丟棄。見 [封鎖機制](blocking.md) |
-| 慢速、每次都換 IP 的掃描 | ⚠️ | 只要沒做出上面那些事就不會被封（寧可漏封，不要誤封）；交給驗證頁與路由器速率限制 |
-| 自動化攻擊後端服務的漏洞 | ✅ 大多 | 後端不對外，未通過驗證的請求碰不到。過去 DeadBolt、eCh0raix 等 NAS 勒索軟體都靠大規模掃描對外開放的 NAS |
-| 真實瀏覽器 + AI／付費代解 | ⚠️ | Turnstile 能被代解，刻意針對你的人可以通過 |
-| 通過驗證後的後端漏洞 | ❌ | 靠更新後端 |
-| DDoS | ❌ | 閘門直接對外，頻寬會被塞滿 |
-| 帳密被釣魚 | ❌ | 靠 2FA |
-| 內網電腦中毒，透過 SMB 加密 NAS | ❌ | 不經過閘門 |
-| 其他入口（QuickConnect、UPnP 開的 port） | ❌ | 會繞過閘門，請關閉 |
+| Bots doing mass scans, credential stuffing or brute force | ✅ | Main purpose |
+| Scanners sweeping IP addresses | ✅ | With `ALLOWED_HOSTS` set the TLS handshake is aborted (strict SNI), so they get neither certificate nor domain; not added to the block table |
+| Bots forging cookies, or forging or replaying tokens | ✅ | The IP is blocked automatically, longer for repeat offenders; the router can drop it at the edge. See [Blocking](blocking.md) |
+| Slow scans that change IP every time | ⚠️ | Not blocked as long as they do none of the above (better to miss a bot than to block a person); left to the verification page and router rate limiting |
+| Automated attacks on upstream vulnerabilities | ✅ mostly | The upstream is not exposed, so unverified requests cannot reach it. NAS ransomware such as DeadBolt and eCh0raix relied on mass scans for exposed NAS devices |
+| Real browser + AI / paid solving | ⚠️ | Turnstile can be solved for a fee; someone targeting you specifically can get through |
+| Upstream vulnerabilities after verification | ❌ | Keep the upstream updated |
+| DDoS | ❌ | The gate is directly exposed; the bandwidth can be saturated |
+| Phished credentials | ❌ | Use 2FA |
+| Infected LAN computer encrypting the NAS over SMB | ❌ | Does not pass through the gate |
+| Other entry points (QuickConnect, ports opened by UPnP) | ❌ | They bypass the gate; turn them off |
 
-**一句話：Turnstile 判斷「是不是人」，不判斷「是不是你」。** 身分驗證交給後端的密碼與 2FA。
+**In one sentence: Turnstile decides whether it is a human, not whether it is you.** Authentication is up to the upstream's password and 2FA.
 
-## 建議的防護組合
+## Recommended layers
 
-| 層級 | 擋什麼 | 優先度 |
+| Layer | What it stops | Priority |
 |---|---|---|
-| 只對外開一個 port | 掃描其他服務 | 必要 |
-| turnstile-gate | 自動化 bot | 必要 |
-| 後端 2FA、停用預設管理員、自動封鎖 | 真人 / 帳密外洩 | 必要 |
-| 快照（可設不可變）＋ 異地備份 | 以上全部失守、勒索軟體 | 必要 |
-| 路由器速率限制 | 灌爆閘門 | 建議 |
-| 閘門自動封鎖 + 路由器丟棄（`gate-block`） | 確定是 bot 的 IP 再次嘗試 | 建議 |
-| 容器網路隔離 | 閘門本身被攻破 | 建議（尤其跑在路由器上） |
-| Cloudflare 代理 / Tunnel | DDoS、隱藏 IP | 選用 |
-| 不對外，改用 Tailscale / VPN | 幾乎全部 | 只有自己人使用時最佳 |
+| Expose a single port only | Scans of other services | Required |
+| turnstile-gate | Automated bots | Required |
+| Upstream 2FA, default admin disabled, auto block | Humans / leaked credentials | Required |
+| Snapshots (optionally immutable) + off-site backup | Failure of everything above, ransomware | Required |
+| Router rate limiting | Flooding the gate | Recommended |
+| Automatic blocking + router drop (`gate-block`) | Further attempts from IPs known to be bots | Recommended |
+| Container network isolation | A compromised gate | Recommended (especially on a router) |
+| Cloudflare proxy / Tunnel | DDoS, hides the IP | Optional |
+| Not exposed at all, Tailscale / VPN instead | Almost everything | Best when only you and people you know use it |
 
-## 設計上的安全細節
+## Security details by design
 
-- **一定在伺服器端驗證**：token 交給 `siteverify` 驗證，並比對回傳的 `hostname`，別的網站產生的 token 不能用。
-- **cookie 防偽造**：`<到期時間>.<HMAC-SHA256>`，以 `GATE_KEY` 簽章、constant-time 比對。
-- **cookie 屬性**：`HttpOnly`、`Secure`、`SameSite=Lax`；不轉送給後端。
-- **防 open redirect**：`next` 只接受站內相對路徑。含控制字元（TAB、換行等）的一律拒絕；先照 `http.Redirect` 的方式整理路徑（`/./\evil.com` → `/\evil.com`）再檢查一次，`//`、`/\` 開頭的都改成 `/`。
-- **只認自己的網域**：設 `ALLOWED_HOSTS` 後，HTTPS 模式下 SNI 不在清單（直接打 IP 的掃描器）就中斷 TLS 握手、不送出憑證（嚴格 SNI，同 nginx 的 `ssl_reject_handshake on`）；`Host` 不在清單的請求回 `421`，看不到驗證頁，也碰不到後端。兩者都不算封鎖事件。限制：TCP 交握仍會成功；網域本來就公開在 Certificate Transparency 日誌。
-- **自動封鎖**：取捨是**寧可漏封，不要誤封**——只有真人不會做的事才算事件，慢速或每次換 IP 的掃描因此封不到；私有 IP 永不封鎖，從內網不會把自己鎖在外面；封鎖表只在記憶體、有上限，重啟即清空（誤封時重啟就能解除，代價是累犯紀錄也一併歸零）。事件、時長、上限見 [blocking.md](blocking.md)。
-- **路由器整合不給帳密**：採「路由器來拉」閘門的 `/blocklist.json`（只在內部位址監聽），容器拿不到任何 RouterOS 帳密；路由器端項目都有時效，清單拉不到時自然到期，不會留下永久封鎖。運作方式見 [兩層封鎖](blocking.md#兩層封鎖)。
-- **免驗證路徑**：`BYPASS_PREFIXES` 只在解碼後的路徑沒有 `..` 片段時放行，`/webdav/%2e%2e/webapi/...` 這類編碼過的跳脫會被要求驗證。
-- **後端憑證**：設 `UPSTREAM_SERVER_NAME` 時以該網域驗證後端憑證，內網有人冒充後端 IP 時連線會失敗（502），不會把帳密送給對方。`UPSTREAM_INSECURE=1` 完全不驗證，只在後端是自簽憑證、且接受這個風險時使用。
-- **IP 來源**：預設使用 TCP 連線位址。`CF-Connecting-IP` 只在 `TRUST_CF_HEADER=1` 時採用，避免直接對外時被偽造（否則攻擊者能把別人的 IP 送進封鎖表，或躲開封鎖）。對封鎖的影響見 [TRUST_CF_HEADER](blocking.md#trust_cf_header)。
-- **日誌**：JSON 格式，欄位自動跳脫，使用者字串無法偽造出另一行；不記錄 cookie 值與 token。等級與訊息見 [日誌](blocking.md#日誌)。
-- **最小映像**：`scratch` 底，只有執行檔與 CA 憑證，以非 root（UID 65534）執行。
+- **Always verified on the server**: the token is checked with `siteverify` and the returned `hostname` is compared, so tokens issued on other sites do not work.
+- **Unforgeable cookie**: `<expiry>.<HMAC-SHA256>`, signed with `GATE_KEY` and compared in constant time.
+- **Cookie attributes**: `HttpOnly`, `Secure`, `SameSite=Lax`; not forwarded to the upstream.
+- **Open redirect protection**: `next` only accepts same-site relative paths. Anything with control characters (TAB, newline etc.) is rejected; the path is first cleaned the way `http.Redirect` does it (`/./\evil.com` → `/\evil.com`) and then checked again, and anything starting with `//` or `/\` becomes `/`.
+- **Only answers for its own domain**: with `ALLOWED_HOSTS` set, in HTTPS mode an SNI that is not listed (scanners connecting by IP) aborts the TLS handshake without sending the certificate (strict SNI, like nginx's `ssl_reject_handshake on`); requests with an unlisted `Host` get `421` and see neither the verification page nor the upstream. Neither counts as a blocking event. Limits: the TCP handshake still succeeds, and the domain is public anyway in Certificate Transparency logs.
+- **Automatic blocking**: the trade-off is **better to miss a bot than to block a person**. Only things a human would never do count as events, so slow scans or scans that change IP every time are not caught; private IPs are never blocked, so you cannot lock yourself out from the LAN; the block table lives in memory only, is bounded, and is cleared by a restart (a restart undoes a false positive, at the cost of also resetting repeat offender records). Events, durations and limits are in [blocking.md](blocking.md).
+- **Router integration without credentials**: the router pulls the gate's `/blocklist.json` (listening on an internal address only), so the container never gets any RouterOS credentials; entries on the router all have a timeout and expire on their own when the list cannot be pulled, so no permanent block is left behind. See [Two-layer blocking](blocking.md#two-layer-blocking).
+- **Paths that skip verification**: `BYPASS_PREFIXES` only lets a path through if it has no `..` segment after decoding; encoded escapes such as `/webdav/%2e%2e/webapi/...` have to be verified.
+- **Upstream certificate**: with `UPSTREAM_SERVER_NAME` set, the upstream certificate is verified against that domain. If someone on the LAN impersonates the upstream IP the connection fails (502) and credentials are not sent to them. `UPSTREAM_INSECURE=1` does no verification at all; use it only when the upstream has a self-signed certificate and you accept this risk.
+- **Source IP**: the TCP connection address by default. `CF-Connecting-IP` is used only with `TRUST_CF_HEADER=1`, so it cannot be forged when the gate is directly exposed (otherwise an attacker could put someone else's IP into the block table, or evade blocking). For the effect on blocking see [TRUST_CF_HEADER](blocking.md#trust_cf_header).
+- **Logs**: JSON with automatically escaped fields, so user strings cannot forge another line; cookie values and tokens are not logged. Levels and messages are in [Logs](blocking.md#logs).
+- **Minimal image**: based on `scratch` with only the binary and CA certificates, running as non-root (UID 65534).
 
 ## FAQ
 
-### 為什麼不直接把 Turnstile 塞進 DSM 登入頁？
+### Why not put Turnstile directly into the DSM login page?
 
-Turnstile 分兩半：前端元件產生 token，**後端必須拿 token 去驗證**。DSM 的登入 API（`/webapi/entry.cgi`）是 Synology 寫死的，不會驗證 token；就算改了前端頁面，bot 直接打 API 就繞過了，而且 DSM 更新會覆蓋修改。
+Turnstile has two halves: the front-end widget produces a token, and **the back end must verify that token**. DSM's login API (`/webapi/entry.cgi`) is fixed by Synology and does not verify tokens; even with a modified front-end page a bot could simply call the API, and a DSM update would overwrite the change.
 
-turnstile-gate 的做法是在 DSM **前面**驗證：沒通過的請求根本到不了 DSM，不需要修改 DSM。
+turnstile-gate verifies **in front of** DSM: requests that have not passed never reach DSM, and DSM needs no changes.
 
-### 需要 Cloudflare Tunnel 或代理嗎？
+### Do I need Cloudflare Tunnel or the proxy?
 
-不需要。Turnstile 是獨立服務，網站不必經過 Cloudflare。兩者解決不同的問題：
+No. Turnstile is a separate service and the site does not have to go through Cloudflare. The two solve different problems:
 
-| | 只用 Tunnel | 只用 turnstile-gate |
+| | Tunnel only | turnstile-gate only |
 |---|---|---|
-| 不開 port、隱藏 IP、防 DDoS | ✅ | ❌ |
-| 擋掉知道網址的 bot | ❌（Tunnel 只轉送，不過濾） | ✅ |
+| No open port, hidden IP, DDoS protection | ✅ | ❌ |
+| Stops bots that know the URL | ❌ (Tunnel only forwards, it does not filter) | ✅ |
 
-已經在用 Tunnel 的話，Cloudflare 的 WAF Managed Challenge 或 Access 就能達到類似效果，turnstile-gate 的價值在於「不經過 Cloudflare 也能用」或「想完全自訂驗證流程」。若放在 Tunnel 後方，請設 `TRUST_CF_HEADER=1`。
+If you already use Tunnel, Cloudflare's WAF Managed Challenge or Access gives a similar result; the value of turnstile-gate is that it works without going through Cloudflare, or that you can fully customize the verification flow. If you put it behind Tunnel, set `TRUST_CF_HEADER=1`.
 
-### 會有跨網站（CORS / 第三方 cookie）問題嗎？
+### Are there cross-site (CORS / third-party cookie) problems?
 
-不會。Turnstile 元件本來就設計成嵌入任何網站；token 送到同網域；`siteverify` 是伺服器對伺服器；通行 cookie 是第一方 cookie，不受瀏覽器封鎖第三方 cookie 影響。`SameSite=Lax` 讓從其他網站點連結進來可以正常使用，但其他網站的背景請求不會帶上 cookie。
+No. The Turnstile widget is designed to be embedded in any site; the token goes to the same domain; `siteverify` is server to server; the pass cookie is a first-party cookie and is not affected by browsers blocking third-party cookies. `SameSite=Lax` lets links from other sites work normally, while background requests from other sites do not carry the cookie.
 
-### 閘門算是 CDN 嗎？
+### Is the gate a CDN?
 
-不算。它跑在你自己的設備上，對外仍是你家的 IP。它隱藏的是**後端服務**，不是你的 IP；它擋 bot，但不吸收流量。
+No. It runs on your own device and still shows your home IP. It hides the **upstream service**, not your IP; it stops bots but does not absorb traffic.
 
-### 手機 App 怎麼辦？
+### What about mobile apps?
 
-DS File、Synology Photos 等 App 無法處理驗證頁。選項：
+Apps such as DS File and Synology Photos cannot handle the verification page. Options:
 
-1. `BYPASS_PREFIXES` 放行特定路徑（這些路徑等於沒有保護）
-2. **建議**：App 改走 Tailscale / VPN
+1. Let specific paths through with `BYPASS_PREFIXES` (those paths then have no protection)
+2. **Recommended**: connect the apps through Tailscale / VPN
 
-### `GATE_KEY` 外洩或想讓所有人重新驗證？
+### `GATE_KEY` leaked, or want everyone to verify again?
 
-換一個新的 `GATE_KEY` 重啟即可，所有既有 cookie 立即失效。舊 cookie 會被判為「簽章不符」：閘門清除它、讓使用者重新驗證一次，**不算封鎖事件，不會封鎖任何人**。
+Restart with a new `GATE_KEY`; all existing cookies become invalid immediately. Old cookies are treated as "signature mismatch": the gate clears them and asks the user to verify once more. This is **not a blocking event and blocks nobody**.
 
-`GATE_KEY` 必須是只有你知道的隨機值，不要沿用範例或文件裡的字串。MikroTik 上的更換步驟見 [更換 GATE_KEY](deploy-mikrotik.md#更換-gate_key)。
+`GATE_KEY` must be a random value only you know; never reuse a string from an example or document. The steps for MikroTik are in [Rotating GATE_KEY](deploy-mikrotik.md#rotating-gate_key).

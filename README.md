@@ -1,53 +1,54 @@
 # turnstile-gate
 
-一支單檔、零相依的 Go 反向代理，在自架服務前面加一道 **Cloudflare Turnstile** 驗證。
-沒通過驗證的請求碰不到後面的服務；通過後發一張簽章 cookie，之後直接放行。
+A single-file, zero-dependency Go reverse proxy that puts a **Cloudflare Turnstile** check in front of a self-hosted service.
+Requests that have not passed the check never reach the service behind it; once passed, a signed cookie lets the visitor straight through.
 
-適合用來保護**你改不了程式碼的 Web 介面**——例如 Synology DSM、QNAP QTS、路由器管理頁、各種自架服務的登入頁——而且**不需要讓流量經過 Cloudflare 代理或 Tunnel**。
+It is meant for **web interfaces whose code you cannot change**, such as Synology DSM, QNAP QTS, router admin pages and the login pages of self-hosted services, and it **does not need your traffic to go through the Cloudflare proxy or Tunnel**.
 
 <p align="center">
-  <img src="docs/images/gate-light.png" width="48%" alt="驗證頁（淺色）">
-  <img src="docs/images/gate-dark.png" width="48%" alt="驗證頁（深色）">
+  <img src="docs/images/gate-light.png" width="48%" alt="Verification page (light)">
+  <img src="docs/images/gate-dark.png" width="48%" alt="Verification page (dark)">
 </p>
 
-## 特色
+## Features
 
-- **輕量**：單一靜態執行檔約 8 MB，`scratch` 映像，記憶體十幾 MB，只用 Go 標準函式庫
-- **不必經過 Cloudflare**：Turnstile 只負責判斷「是不是人」，你的流量不經過 Cloudflare
-- **可跑在路由器上**：提供 `amd64`、`arm64`、`arm/v7` 映像，附 MikroTik RouterOS v7 container 部署範例
-- **HTTPS 自帶**：讀取匯入的 PEM 憑證，檔案更新後自動重新載入，不必重啟
-- **安全預設**：伺服器端 `siteverify` 驗證、HMAC 簽章 cookie、驗證 token 網域、防 open redirect、不轉送閘門 cookie 給後端，可用網域驗證後端憑證
-- **自動封鎖**：偽造 cookie、偽造或重複送 token 的 IP 直接封鎖、累犯加重，可交給 MikroTik 路由器在最外層丟棄；真人不會觸發（見 [封鎖機制](docs/blocking.md)）
+- **Lightweight**: a single static binary of about 8 MB, a `scratch` image, some ten-odd MB of memory, Go standard library only
+- **No Cloudflare in the path**: Turnstile only decides whether the visitor is human; your traffic does not go through Cloudflare
+- **Runs on a router**: `amd64`, `arm64` and `arm/v7` images, with a deployment example for MikroTik RouterOS v7 containers
+- **Built-in HTTPS**: reads an imported PEM certificate and reloads it when the files change, without a restart
+- **Secure defaults**: server-side `siteverify`, HMAC-signed cookie, token domain check, open redirect protection, the gate cookie is never forwarded to the upstream, and the upstream certificate can be verified by domain
+- **Automatic blocking**: IPs that forge cookies or forge or replay tokens are blocked, longer for repeat offenders, and a MikroTik router can drop them at the edge; humans do not trigger it (see [Blocking](docs/blocking.md))
 
-## 運作原理
+## How it works
 
 ```
-                     ┌────────────── Cloudflare（只做人機判斷）──────────────┐
-                     │                                                       │
-                ② 瀏覽器內執行 challenge，取得 token          ④ siteverify（伺服器對伺服器）
-                     │                                                       │
-瀏覽器 ──① HTTPS──→ turnstile-gate ──────────⑤ 通過才轉發─────────→ 後端服務（DSM 等）
-        ←─ 驗證頁 ──     │  ③ 送出 token                                   （不對外開放）
-                         └─ 發 HMAC 簽章 cookie，有效期內直接放行
+                     ┌──────── Cloudflare (human check only) ────────┐
+                     │                                               │
+        (2) challenge runs in the browser,             (4) siteverify (server to server)
+            returns a token                                          │
+                     │                                               │
+browser ──(1) HTTPS──→ turnstile-gate ──(5) forwarded only if passed──→ upstream (DSM etc.)
+        ←── page ────    │  (3) token submitted                        (not exposed)
+                         └─ issues an HMAC-signed cookie; passes until it expires
 ```
 
-1. 瀏覽器連進來，沒有有效 cookie → 導向 `/__gate` 驗證頁
-2. 頁面上的 Turnstile 元件在瀏覽器內跟 Cloudflare 溝通，判定是人就給一張一次性 token
-3. 瀏覽器把 token 送到 `/__gate/verify`
-4. 閘門用 Secret Key 向 Cloudflare 驗證 token（並確認 token 是在本網域產生）
-5. 通過 → 發 `__gate` cookie（`HttpOnly`、`Secure`、`SameSite=Lax`，HMAC-SHA256 簽章）→ 轉發到後端
+1. The browser connects without a valid cookie → redirected to the verification page `/__gate`
+2. The Turnstile widget on the page talks to Cloudflare in the browser and, if the visitor is judged human, returns a one-time token
+3. The browser submits the token to `/__gate/verify`
+4. The gate verifies the token with Cloudflare using the Secret Key (and checks that the token was issued on this domain)
+5. Passed → issues the `__gate` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`, signed with HMAC-SHA256) → forwards to the upstream
 
-非瀏覽器請求（XHR、API）沒有 cookie 時直接回 `401`，不會收到 HTML。
+Non-browser requests (XHR, API) without a cookie get `401` directly and never receive HTML.
 
-> **它擋的是 bot，不是人。** 真人點一下就能通過，帳號安全仍要靠後端服務自己的密碼與 2FA。詳見 [安全模型](docs/security.md)。
+> **It stops bots, not people.** A person gets through with one click, so account security still depends on the password and 2FA of the upstream service. See [Security model](docs/security.md).
 
-## 快速開始
+## Quick start
 
-### 1. 建立 Turnstile 金鑰
+### 1. Create a Turnstile key
 
-Cloudflare 後台 → **Turnstile** → **Add widget**，Hostname 填你要用的網域（不需要託管在 Cloudflare，DDNS 網域也可以）。記下 **Site Key** 與 **Secret Key**。
+Cloudflare dashboard → **Turnstile** → **Add widget**. Set Hostname to the domain you will use (it does not have to be hosted on Cloudflare; a DDNS domain works too). Note the **Site Key** and **Secret Key**.
 
-### 2. 執行
+### 2. Run
 
 ```bash
 docker run -d --name turnstile-gate -p 8443:8443 \
@@ -56,101 +57,103 @@ docker run -d --name turnstile-gate -p 8443:8443 \
   -e TURNSTILE_SECRET=0x4AAAA... \
   -e GATE_KEY="$(openssl rand -hex 32)" \
   -e UPSTREAM=https://192.168.1.10:5001 \
-  -e UPSTREAM_SERVER_NAME=你的網域 \
-  -e ALLOWED_HOSTS=你的網域 \
+  -e UPSTREAM_SERVER_NAME=your-domain \
+  -e ALLOWED_HOSTS=your-domain \
   ghcr.io/sinnoken/turnstile-gate:latest
 ```
 
-`UPSTREAM_SERVER_NAME` 讓閘門用 IP 連後端、但以網域驗證後端憑證（例如 DSM 已套用該網域的 Let's Encrypt 憑證）。後端只有自簽憑證時，改用 `UPSTREAM_INSECURE=1`（不驗證，內網被冒充時無法察覺）。
+`UPSTREAM_SERVER_NAME` lets the gate connect to the upstream by IP while verifying its certificate against the domain (for example when DSM already uses a Let's Encrypt certificate for that domain). If the upstream only has a self-signed certificate, use `UPSTREAM_INSECURE=1` instead (no verification, so impersonation on the LAN goes unnoticed).
 
-### 3. 對外
+### 3. Expose it
 
-路由器把 WAN `443` 轉發到這台的 `8443`，**後端服務本身的 port 不要對外**。打開 `https://你的網域/` 應該會先看到驗證頁。
+Forward WAN port `443` on the router to port `8443` on this host, and **do not expose the port of the upstream service itself**. Opening `https://your-domain/` should show the verification page first.
 
-> `GATE_KEY` 請固定保存；每次重啟都換的話，所有人的 cookie 都會失效。
+> Keep `GATE_KEY` fixed; if it changes on every restart, everyone's cookie becomes invalid.
 
-## 設定
+## Configuration
 
-全部用環境變數。本表是環境變數的唯一說明，其他文件與範例設定檔只放範例值並連結到這裡。
+Everything is set through environment variables. This table is the only description of them; other documents and example files contain example values and link here.
 
-| 變數 | 必填 | 預設 | 說明 |
+| Variable | Required | Default | Description |
 |---|:-:|---|---|
 | `TURNSTILE_SITEKEY` | ✅ | | Turnstile Site Key |
 | `TURNSTILE_SECRET` | ✅ | | Turnstile Secret Key |
-| `GATE_KEY` | ✅ | | 簽 cookie 用的密鑰，建議 `openssl rand -hex 32` |
-| `UPSTREAM` | ✅ | | 後端位址，例：`https://192.168.1.10:5001` |
-| `UPSTREAM_INSECURE` | | 關 | `1` = 不驗證後端憑證（後端為自簽憑證時） |
-| `UPSTREAM_SERVER_NAME` | | | 以這個網域名稱驗證後端憑證（`UPSTREAM` 用 IP、後端憑證是網域憑證時，例：DSM 的 Let's Encrypt 憑證）。設定後忽略 `UPSTREAM_INSECURE` |
-| `ALLOWED_HOSTS` | | 不檢查 | 允許的網域，逗號分隔，不分大小寫、忽略 port 與結尾的 `.`。其他 `Host` 一律回 `421`；HTTPS 模式下同時啟用嚴格 SNI：SNI 不在清單（例如直接打 IP 的掃描器）就中斷握手、不送出憑證。**強烈建議設定** |
-| `LISTEN` | | `:8443` | 監聽位址 |
-| `CERT_FILE` / `KEY_FILE` | | `/cert/fullchain.pem` / `/cert/privkey.pem` | PEM 憑證與私鑰。兩者都沒設時，若 `/cert` 下有這兩個檔就自動使用；都找不到則以 HTTP 監聽 |
-| `SESSION_HOURS` | | `12` | 通過驗證後 cookie 有效時數 |
-| `BYPASS_PREFIXES` | | | 免驗證的路徑前綴，逗號分隔，例：`/webdav/`（建議以 `/` 結尾）。解碼後含 `..` 片段的路徑（例：`/webdav/%2e%2e/...`）不放行 |
-| `TRUST_CF_HEADER` | | 關 | `1` = 信任 `CF-Connecting-IP`。**只在 Cloudflare 代理或 Tunnel 後方開啟**，直接對外時此標頭可被偽造 |
-| `GOMEMLIMIT` | | `48MiB` | Go runtime 的記憶體軟上限（映像預設值） |
-| `LOG_LEVEL` | | `info` | `debug`、`info`、`warn`、`error`（不分大小寫；其他值會讓啟動失敗）。`debug` 會記錄每筆請求，只在排查問題時開 |
-| `BLOCKLIST_LISTEN` | | 不啟用 | 封鎖清單 JSON（`GET /blocklist.json`）的監聽位址，給路由器拉取，例：`172.17.0.2:9090`。**只放內部位址**，不要對外轉發 |
+| `GATE_KEY` | ✅ | | Key that signs the cookie; `openssl rand -hex 32` is recommended |
+| `UPSTREAM` | ✅ | | Upstream address, e.g. `https://192.168.1.10:5001` |
+| `UPSTREAM_INSECURE` | | off | `1` = do not verify the upstream certificate (when it is self-signed) |
+| `UPSTREAM_SERVER_NAME` | | | Verify the upstream certificate against this domain name (when `UPSTREAM` uses an IP but the certificate is for a domain, e.g. a Let's Encrypt certificate on DSM). `UPSTREAM_INSECURE` is ignored when this is set |
+| `ALLOWED_HOSTS` | | no check | Allowed domains, comma-separated, case-insensitive, ignoring the port and a trailing `.`. Any other `Host` gets `421`. In HTTPS mode it also enables strict SNI: if the SNI is not listed (e.g. scanners connecting by IP), the handshake is aborted and no certificate is sent. **Strongly recommended** |
+| `LISTEN` | | `:8443` | Listen address |
+| `CERT_FILE` / `KEY_FILE` | | `/cert/fullchain.pem` / `/cert/privkey.pem` | PEM certificate and private key. When neither is set, these two files under `/cert` are used if present; if they are not found, the gate listens over HTTP |
+| `SESSION_HOURS` | | `12` | Hours the cookie stays valid after verification |
+| `BYPASS_PREFIXES` | | | Path prefixes that skip verification, comma-separated, e.g. `/webdav/` (ending with `/` is recommended). Paths containing a `..` segment after decoding (e.g. `/webdav/%2e%2e/...`) are not let through |
+| `TRUST_CF_HEADER` | | off | `1` = trust `CF-Connecting-IP`. **Enable only behind the Cloudflare proxy or Tunnel**; when directly exposed this header can be forged |
+| `GOMEMLIMIT` | | `48MiB` | Soft memory limit of the Go runtime (default set by the image) |
+| `LOG_LEVEL` | | `info` | `debug`, `info`, `warn`, `error` (case-insensitive; any other value makes startup fail). `debug` logs every request, so use it only while troubleshooting |
+| `BLOCKLIST_LISTEN` | | disabled | Listen address for the blocklist JSON (`GET /blocklist.json`) that a router pulls, e.g. `172.17.0.2:9090`. **Internal addresses only**; never forward it to the internet |
 
-### 端點
+### Endpoints
 
-| 路徑 | 說明 |
+| Path | Description |
 |---|---|
-| `GET /__gate` | 驗證頁 |
-| `POST /__gate/verify` | 接收 token、呼叫 siteverify、發 cookie（body 上限 8 KB） |
-| `GET /__gate/h.woff2` | 驗證頁標題字型 |
-| 其他 | 有效 cookie → 轉發；否則瀏覽器導向驗證頁、其他請求回 `401`。`Host` 不在 `ALLOWED_HOSTS` 回 `421` |
-| `GET /blocklist.json` | 封鎖清單，只在 `BLOCKLIST_LISTEN` 的獨立位址提供（格式見 [封鎖清單 JSON](docs/blocking.md#封鎖清單-json)） |
+| `GET /__gate` | Verification page |
+| `POST /__gate/verify` | Receives the token, calls siteverify, issues the cookie (body limit 8 KB) |
+| `GET /__gate/h.woff2` | Heading font of the verification page |
+| Anything else | Valid cookie → forwarded; otherwise browsers are redirected to the verification page and other requests get `401`. A `Host` not in `ALLOWED_HOSTS` gets `421` |
+| `GET /blocklist.json` | Blocklist, served only on the separate `BLOCKLIST_LISTEN` address (format in [Blocklist JSON](docs/blocking.md#blocklist-json)) |
 
-送往後端的請求會帶 `X-Real-IP`、`X-Forwarded-For`、`X-Forwarded-Proto`、`X-Forwarded-Host`；WebSocket 可正常轉發。
+Requests sent to the upstream carry `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`; WebSocket is forwarded normally.
 
-### 封鎖機制
+### Blocking
 
-- **會被封**：只有「確定不是真人」的 IP——送出格式錯誤的 `__gate` cookie，或送出空的、偽造的、他站的 Turnstile token；累犯加重（時長見 [封鎖時長](docs/blocking.md#封鎖時長)）。
-- **不會被封**：沒有 cookie、cookie 過期、換 `GATE_KEY`、SNI 或 `Host` 不符；私有 IP（從家裡內網連線）永不封鎖。
-- **被封時**：連線直接被關閉（或回 `403`）。設定 `BLOCKLIST_LISTEN` 後可交給路由器在最外層丟棄。
-- **誤封時**：重啟容器即清空封鎖表，路由器端另刪 address-list 項目，步驟見 [解除封鎖](docs/blocking.md#解除封鎖誤封時)；查誰被封見 [查詢誰被封鎖](docs/blocking.md#查詢誰被封鎖)。
+- **Blocked**: only IPs that are certainly not human, i.e. those that send a malformed `__gate` cookie, or an empty, forged or other-site Turnstile token; repeat offenders are blocked longer (see [Block duration](docs/blocking.md#block-duration)).
+- **Not blocked**: no cookie, an expired cookie, a rotated `GATE_KEY`, or a mismatched SNI or `Host`; private IPs (connections from your home LAN) are never blocked.
+- **When blocked**: connections are closed right away (or get `403`). With `BLOCKLIST_LISTEN` set, the router can drop them at the edge.
+- **False positives**: restarting the container clears the block table; on the router also delete the address-list entries. Steps in [Unblocking](docs/blocking.md#unblocking-false-positives); to see who is blocked, see [Finding out who is blocked](docs/blocking.md#finding-out-who-is-blocked).
 
-## 部署指南
+## Deployment guides
 
-所有文件與各自負責的內容見 [docs/README.md](docs/README.md)。
+- [MikroTik RouterOS v7 container](docs/deploy-mikrotik.md): network isolation, NAT and rate limiting in one go
+- [Sync the Let's Encrypt certificate automatically from Synology DSM](docs/cert-sync-dsm.md)
+- Ordinary Docker / NAS Container Manager: [`deploy/docker-compose.yml`](deploy/docker-compose.yml)
 
-- [MikroTik RouterOS v7 container](docs/deploy-mikrotik.md)：網路隔離、NAT、速率限制一次設定
-- [從 Synology DSM 自動同步 Let's Encrypt 憑證](docs/cert-sync-dsm.md)
-- 一般 Docker / NAS Container Manager：[`deploy/docker-compose.yml`](deploy/docker-compose.yml)
+All user documentation is listed in [docs/README.md](docs/README.md).
 
-## 建置
+## Building
 
-自行建置執行檔或映像（測試與開發流程見 [開發與測試](docs/development.md)）：
+To build the binary or image yourself:
 
 ```bash
-# 本機
+# Local
 CGO_ENABLED=0 go build -ldflags="-s -w" -o turnstile-gate .
 
-# 多架構映像
+# Multi-arch image
 docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t turnstile-gate .
 
-# RouterOS 用的 tar
+# tar for RouterOS
 docker buildx build --platform linux/arm64 -o type=docker,dest=turnstile-gate-arm64.tar .
 ```
 
-GitHub Actions 會在推送到 `main` 時發布 `ghcr.io/sinnoken/turnstile-gate:latest`。推送 `v*` tag 時另外發布版本映像（例：`:1.0.0`，可用來[退回舊版](docs/deploy-mikrotik.md#退回舊版)），並建立 [Release](https://github.com/sinnoken/turnstile-gate/releases)，附上 `arm64`、`armv7`、`amd64` 三種 RouterOS 可直接匯入的 tar 與 SHA-256。
+Pushes to `main` make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:latest`. Pushing a `v*` tag also publishes a versioned image (e.g. `:1.0.0`, useful for [rolling back](docs/deploy-mikrotik.md#rolling-back)) and creates a [Release](https://github.com/sinnoken/turnstile-gate/releases) with tar files that RouterOS can import directly for `arm64`, `armv7` and `amd64`, plus SHA-256 checksums.
 
-## 限制
+To change the code or send a PR, see the [developer documentation](docs/dev/development.md).
 
-- **不是身分驗證**：擋自動化程式，不擋真人；付費代解服務也能通過。請保留後端的 2FA。
-- **不防 DDoS、不隱藏 IP**：閘門直接對外。需要這些請改走 Cloudflare 代理或 Tunnel（並設 `TRUST_CF_HEADER=1`）。
-- **非瀏覽器客戶端**（手機 App、WebDAV、同步工具）無法通過驗證頁，需用 `BYPASS_PREFIXES` 放行（等於沒有保護）或改走 VPN。
-- **cookie 到期時**，已開著的單頁應用（例如 DSM）的 API 請求會收到 `401`，重新整理頁面即可。
-- 程式本身不做速率限制，建議交給路由器防火牆（[範例](docs/deploy-mikrotik.md#速率限制)）。
+## Limitations
 
-## 常見問題
+- **Not authentication**: it stops automation, not people; paid solving services get through as well. Keep 2FA on the upstream.
+- **No DDoS protection, no hidden IP**: the gate is directly exposed. If you need these, use the Cloudflare proxy or Tunnel (and set `TRUST_CF_HEADER=1`).
+- **Non-browser clients** (mobile apps, WebDAV, sync tools) cannot pass the verification page; let them through with `BYPASS_PREFIXES` (which means no protection) or use a VPN.
+- **When the cookie expires**, API requests from single-page apps that are already open (such as DSM) get `401`; reload the page.
+- The gate itself does no rate limiting; leave that to the router firewall ([example](docs/deploy-mikrotik.md#rate-limiting)).
 
-更多內容見 [安全模型與 FAQ](docs/security.md)：為什麼不直接把 Turnstile 塞進 DSM 登入頁？用了 Tunnel 還需要嗎？有沒有跨網站問題？
+## FAQ
 
-## 授權
+See [Security model and FAQ](docs/security.md): Why not put Turnstile directly into the DSM login page? Do I still need this with Tunnel? Are there cross-site problems?
+
+## License
 
 [MIT](LICENSE)
 
-驗證頁標題字型為 [Chiron GoRound TC](https://github.com/chiron-fonts/chiron-go-round-tc)，以 SIL OFL 1.1 授權（見 [fonts/OFL.txt](fonts/OFL.txt)）。
+The heading font of the verification page is [Chiron GoRound TC](https://github.com/chiron-fonts/chiron-go-round-tc), licensed under SIL OFL 1.1 (see [fonts/OFL.txt](fonts/OFL.txt)).
 
-本專案與 Cloudflare、Synology、MikroTik 無關聯；各商標屬其所有人。
+This project is not affiliated with Cloudflare, Synology or MikroTik; all trademarks belong to their owners.

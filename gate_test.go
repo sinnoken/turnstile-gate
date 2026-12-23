@@ -29,7 +29,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// 換一個乾淨的封鎖表，時間由回傳的指標控制
+// Installs a clean block table; the returned pointer controls the time
 func freshBlocker(t *testing.T) *time.Time {
 	t.Helper()
 	old := blk
@@ -63,7 +63,7 @@ func TestSafeNext(t *testing.T) {
 		if got != c.want {
 			t.Errorf("safeNext(%q) = %q, want %q", c.in, got, c.want)
 		}
-		// http.Redirect 會再整理一次路徑，實際寫出的 Location 也不能變成協定相對網址
+		// http.Redirect cleans the path once more; the Location actually written must not become protocol-relative either
 		rec := httptest.NewRecorder()
 		http.Redirect(rec, httptest.NewRequest("POST", "/__gate/verify", nil), got, http.StatusSeeOther)
 		if loc := rec.Header().Get("Location"); strings.HasPrefix(loc, "//") || strings.HasPrefix(loc, `/\`) {
@@ -178,7 +178,7 @@ func postVerify(body string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// 超過上限，在呼叫 siteverify 之前就回 413（不會連線）
+// Over the limit: 413 before siteverify is called (no connection)
 func TestVerifyBodyLimit(t *testing.T) {
 	freshBlocker(t)
 	rec := postVerify("next=/&cf-turnstile-response=" + strings.Repeat("a", 9000))
@@ -193,7 +193,7 @@ func TestVerifyBodyLimit(t *testing.T) {
 	}
 }
 
-// 沒有 token 時 siteverify 不會連線，直接導回驗證頁，且是強訊號
+// Without a token siteverify makes no connection; redirect back to the verification page, as a strong signal
 func TestVerifyNoToken(t *testing.T) {
 	freshBlocker(t)
 	rec := postVerify("next=/x")
@@ -209,7 +209,7 @@ func TestVerifyNoToken(t *testing.T) {
 	}
 }
 
-// body 沒讀完（使用者中途離開、連線中斷）或格式錯誤：回 400，不呼叫 siteverify、不封鎖
+// Body not fully read (user left, connection dropped) or malformed: 400, no siteverify call, no block
 func TestVerifyBadBody(t *testing.T) {
 	freshBlocker(t)
 	for name, body := range map[string]io.Reader{
@@ -242,10 +242,10 @@ func TestVerifySignals(t *testing.T) {
 	cases := []struct {
 		name      string
 		resp      string
-		afterOne  bool // 第 1 次後是否封鎖
-		afterTwo  bool // 10 分鐘內第 2 次後是否封鎖
+		afterOne  bool // blocked after the first hit
+		afterTwo  bool // blocked after the second hit within 10 minutes
 		wantOK    bool
-		transport bool // 模擬連線錯誤
+		transport bool // simulate a connection error
 	}{
 		{"success", `{"success":true,"hostname":"example.com"}`, false, false, true, false},
 		{"success trailing dot", `{"success":true,"hostname":"EXAMPLE.com."}`, false, false, true, false},
@@ -319,13 +319,13 @@ func TestBlockerDurations(t *testing.T) {
 	if !blk.blocked("::ffff:" + ip) {
 		t.Error("IPv4-mapped form not blocked")
 	}
-	// 已在封鎖中再觸發不加重
+	// Another hit while blocked does not escalate
 	strikes := blk.m[ip].strikes
 	blk.hit(ip, "bad_cookie", "")
 	if blk.m[ip].strikes != strikes {
 		t.Error("strike added while blocked")
 	}
-	// 最後一次封鎖超過 7 天 → 歸零，重新從 1 小時開始
+	// More than 7 days since the last block -> reset, starting again at 1 hour
 	*now = now.Add(15 * 24 * time.Hour)
 	blk.hit(ip, "bad_cookie", "")
 	if o := blk.m[ip]; o.strikes != 1 || o.until.Sub(*now) != time.Hour {
@@ -376,15 +376,15 @@ func TestBlockerFull(t *testing.T) {
 	blk.hit("203.0.113.2", "bad_cookie", "")
 	*now = now.Add(time.Minute)
 	blk.hit("203.0.113.3", "bad_cookie", "")
-	// 全部封鎖中 → 拒絕新增
+	// Everything blocked -> reject new entries
 	if blk.hit("203.0.113.4", "bad_cookie", "") || len(blk.m) != 3 {
 		t.Fatalf("added while table full of blocked entries: %d", len(blk.m))
 	}
-	// 最早解封前不再掃描
+	// No rescan before the earliest expiry
 	if want := now.Add(-2*time.Minute + time.Hour); !blk.fullTill.Equal(want) {
 		t.Errorf("fullTill = %v, want %v", blk.fullTill, want)
 	}
-	// .1、.2 解除封鎖（只剩累犯紀錄），淘汰 lastHit 最舊的 .1
+	// .1 and .2 are no longer blocked (only strike records left); evict .1, which has the oldest lastHit
 	*now = now.Add(time.Hour - time.Second)
 	if !blk.hit("203.0.113.4", "bad_cookie", "") {
 		t.Fatal("new attacker not blocked")
@@ -421,7 +421,7 @@ func TestBlockerSweep(t *testing.T) {
 	}
 }
 
-// 假的 listener：依序交出指定來源位址的連線（不需要真的 IPv6 網路）
+// Fake listener: hands out connections with the given source addresses in order (no real IPv6 network needed)
 type fakeListener struct {
 	net.Listener
 	conns chan net.Conn
@@ -456,7 +456,7 @@ func TestBlockListener(t *testing.T) {
 		fl.conns <- addrConn{s, net.TCPAddrFromAddrPort(netip.MustParseAddrPort(addr))}
 	}
 	feed("203.0.113.9:1000")
-	feed("[2001:db8:1:2:ffff::1]:1000") // 同一個 /64 的另一個位址
+	feed("[2001:db8:1:2:ffff::1]:1000") // another address in the same /64
 	feed("[::ffff:203.0.113.9]:1000")
 	feed("[2001:db8:1:3::5]:1000")
 	feed("[fd17::1]:1000")
@@ -480,7 +480,7 @@ func TestBlockListener(t *testing.T) {
 	if _, err := ln.Accept(); err == nil {
 		t.Error("extra conn accepted")
 	}
-	// 被擋的連線已關閉
+	// Rejected connections are closed
 	for _, c := range clients[:3] {
 		c.SetReadDeadline(time.Now().Add(2 * time.Second))
 		if _, err := c.Read(make([]byte, 1)); err != io.EOF {
@@ -492,7 +492,7 @@ func TestBlockListener(t *testing.T) {
 func TestStripGateCookie(t *testing.T) {
 	cases := []struct {
 		name string
-		in   []string // 每個元素是一個 Cookie 標頭（HTTP/2 可能拆成多個）
+		in   []string // each element is one Cookie header (HTTP/2 may split them)
 		want string
 	}{
 		{"no cookie", nil, ""},
@@ -503,7 +503,7 @@ func TestStripGateCookie(t *testing.T) {
 		{"split headers", []string{"id=abc", "__gate=1.a", "lang=zh-TW"}, "id=abc; lang=zh-TW"},
 		{"similar names kept", []string{"__gate2=x; __gate=1.a; x__gate=y; __GATE=z"}, "__gate2=x; x__gate=y; __GATE=z"},
 		{"quoted and base64 values", []string{`a="q"; __gate=1.a; b=eA==`}, `a="q"; b=eA==`},
-		// 其他 cookie 要原樣轉發，包括 net/http 解析時不接受的內容
+		// Other cookies are forwarded unchanged, including content that net/http refuses to parse
 		{"json value", []string{`a={"k":1}; __gate=1.a; b=1`}, `a={"k":1}; b=1`},
 		{"non-ascii value", []string{"a=中文; __gate=1.a; b=1"}, "a=中文; b=1"},
 		{"brackets in name", []string{"a[0]=1; __gate=1.a; b=1"}, "a[0]=1; b=1"},
@@ -570,7 +570,7 @@ func TestHandler(t *testing.T) {
 		t.Fatal("host mismatch blocked")
 	}
 
-	// 驗證頁有安全標頭，轉發的回應沒有
+	// The verification page has security headers, proxied responses do not
 	rec := do("203.0.113.1", "example.com", "/__gate")
 	for k, v := range map[string]string{"Content-Security-Policy": "frame-ancestors 'none'", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"} {
 		if got := rec.Header().Get(k); got != v {
@@ -582,18 +582,18 @@ func TestHandler(t *testing.T) {
 		t.Error("security headers on proxied response")
 	}
 
-	// 沒有 cookie → 導向驗證頁，不算事件
+	// No cookie -> redirect to the verification page, not an event
 	rec = do("203.0.113.2", "example.com", "/x")
 	if rec.Code != http.StatusFound || rec.Header().Get("Set-Cookie") != "" {
 		t.Errorf("none: %d %q", rec.Code, rec.Header().Get("Set-Cookie"))
 	}
-	// 換了 GATE_KEY → 清除 cookie、導向驗證頁、不封鎖
+	// Rotated GATE_KEY -> clear the cookie, redirect to the verification page, no block
 	rec = do("203.0.113.2", "example.com", "/x", stale)
 	sc := rec.Header().Get("Set-Cookie")
 	if rec.Code != http.StatusFound || !strings.Contains(sc, cookieName+"=;") || !strings.Contains(sc, "Max-Age=0") || !strings.Contains(sc, "Path=/") {
 		t.Errorf("badsig: %d %q", rec.Code, sc)
 	}
-	// 一個格式錯誤加一個有效 → 放行
+	// One malformed plus one valid -> pass
 	if rec = do("203.0.113.2", "example.com", "/x", "junk", good); !proxied {
 		t.Errorf("malformed+valid: %d", rec.Code)
 	}
@@ -601,7 +601,7 @@ func TestHandler(t *testing.T) {
 		t.Fatal("blocked without bad_cookie")
 	}
 
-	// 全部格式錯誤 → bad_cookie → 403 並封鎖；之後的請求 403 + Connection: close
+	// All malformed -> bad_cookie -> 403 and blocked; later requests get 403 + Connection: close
 	rec = do("203.0.113.3", "example.com", "/x", "junk", "a.b")
 	if rec.Code != http.StatusForbidden || !blk.blocked("203.0.113.3") {
 		t.Fatalf("bad_cookie: %d blocked=%v", rec.Code, blk.blocked("203.0.113.3"))
@@ -611,7 +611,7 @@ func TestHandler(t *testing.T) {
 		t.Errorf("blocked request: %d %q", rec.Code, rec.Header().Get("Connection"))
 	}
 
-	// 私有 IP：照樣 403，但不封鎖
+	// Private IP: still 403, but not blocked
 	if rec = do("192.168.1.5", "example.com", "/x", "junk"); rec.Code != http.StatusForbidden {
 		t.Errorf("private bad_cookie: %d", rec.Code)
 	}
@@ -627,7 +627,7 @@ func TestTrustCFBlocked(t *testing.T) {
 	blk.hit("203.0.113.8", "bad_cookie", "")
 	blk.hit("2001:db8:9:9::1", "bad_cookie", "")
 	h := newHandler(http.NotFoundHandler())
-	// IPv6 以 /64 判斷：同前綴的另一個位址也擋
+	// IPv6 is matched by /64: another address in the same prefix is blocked too
 	for _, ip := range []string{"203.0.113.8", "2001:db8:9:9::abcd"} {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.Header.Set("CF-Connecting-IP", ip)
@@ -644,7 +644,7 @@ func TestBlocklist(t *testing.T) {
 	blk.hit("203.0.113.50", "bad_cookie", "")
 	blk.hit("2001:db8::1", "bad_cookie", "")
 	blk.hit("198.51.100.7", "verify_fail", "strong")
-	blk.hit("198.51.100.8", "verify_fail", "weak") // 只有紀錄，未封鎖
+	blk.hit("198.51.100.8", "verify_fail", "weak") // recorded only, not blocked
 	blk.m["198.51.100.9"] = &offender{until: now.Add(-time.Second), strikes: 1, lastHit: now.Add(-time.Hour)}
 	*now = now.Add(60 * time.Second)
 
@@ -686,7 +686,7 @@ func TestBlocklist(t *testing.T) {
 		}
 	}
 
-	// 沒有項目時是空陣列，不是 null
+	// An empty array, not null, when there are no entries
 	freshBlocker(t)
 	if body := get("GET", "/blocklist.json").Body.String(); !strings.Contains(body, `"items":[]`) {
 		t.Errorf("empty body %q", body)
@@ -756,7 +756,7 @@ func TestBlockerIPv6(t *testing.T) {
 	if blk.blocked("2001:db8:1:3::5") || blk.blocked("2001:db8:1::5") {
 		t.Error("other /64 blocked")
 	}
-	// 同一個 /64 換位址再觸發：已在封鎖中，不加重
+	// Another hit from a different address in the same /64: already blocked, no escalation
 	blk.hit("2001:db8:1:2::6", "bad_cookie", "")
 	if o := blk.m["2001:db8:1:2::/64"]; len(blk.m) != 1 || o == nil || o.strikes != 1 {
 		t.Errorf("table %v", blk.m)
@@ -794,7 +794,7 @@ func TestHandlerIPv6(t *testing.T) {
 	if rec := do("2001:db8:5:7::1"); rec.Code != http.StatusFound {
 		t.Errorf("other /64: %d", rec.Code)
 	}
-	// ULA（例如路由器 NAT 後的位址）照樣 403，但不封鎖
+	// ULA (e.g. an address behind the router's NAT): still 403, but not blocked
 	if rec := do("fd17::1", "junk"); rec.Code != http.StatusForbidden || len(blk.m) != 1 {
 		t.Errorf("ula bad_cookie: %d entries=%d", rec.Code, len(blk.m))
 	}
@@ -803,7 +803,7 @@ func TestHandlerIPv6(t *testing.T) {
 	}
 }
 
-// 最長的項目 × blocklistMax 仍須小於 RouterOS /tool/fetch 的 64512 bytes
+// The longest entry x blocklistMax must stay below the 64512 bytes of RouterOS /tool/fetch
 func TestBlocklistWorstSize(t *testing.T) {
 	now := freshBlocker(t)
 	for i := range blocklistMax + 10 {
@@ -813,7 +813,7 @@ func TestBlocklistWorstSize(t *testing.T) {
 	rec := httptest.NewRecorder()
 	serveBlocklist(rec, httptest.NewRequest("GET", "/blocklist.json", nil))
 	body := rec.Body.String()
-	// ttl 相同時截斷留下哪幾筆依 map 順序而定；每筆長度相同，只檢查格式
+	// With equal ttl, map order decides which entries survive truncation; all have the same length, so only check the format
 	if !regexp.MustCompile(`\[\{"ip":"ffff:ffff:ffff:f[0-9a-f]{3}::/64","ttl":604800,"event":"verify_fail","strike":999\},`).MatchString(body) {
 		t.Fatalf("unexpected item format: %.200s", body)
 	}
@@ -870,7 +870,7 @@ func TestServeFont(t *testing.T) {
 	}
 }
 
-// main.go 讀取的環境變數名稱：os.Getenv 與包裝它的函式（第一個參數直接傳給 os.Getenv）的字串常數第一引數
+// Names of the environment variables main.go reads: string literals passed as the first argument to os.Getenv or to functions wrapping it (first parameter passed straight to os.Getenv)
 func codeEnvVars(t *testing.T, src []byte) (names map[string]bool, helpers []string) {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "main.go", src, 0)
@@ -925,14 +925,14 @@ func codeEnvVars(t *testing.T, src []byte) (names map[string]bool, helpers []str
 	return names, helpers
 }
 
-// README「## 設定」表格（到下一個標題為止）第一欄的變數名稱
+// Variable names in the first column of the README "## Configuration" table (up to the next heading)
 func readmeEnvVars(readme string) map[string]bool {
 	names := map[string]bool{}
 	in := false
 	nameRe := regexp.MustCompile("`([A-Z][A-Z0-9_]*)`")
 	for _, line := range strings.Split(strings.ReplaceAll(readme, "\r\n", "\n"), "\n") {
 		if strings.HasPrefix(line, "#") {
-			in = strings.TrimSpace(line) == "## 設定"
+			in = strings.TrimSpace(line) == "## Configuration"
 			continue
 		}
 		if !in || !strings.HasPrefix(line, "| `") {
@@ -946,9 +946,9 @@ func readmeEnvVars(readme string) map[string]bool {
 	return names
 }
 
-// 兩邊的差異：程式有讀但 README 沒寫、README 有寫但程式沒讀
+// Differences: read by the code but missing in the README, and listed in the README but not read by the code
 func envVarDrift(code, doc map[string]bool) (missing, extra []string) {
-	// 不是 main.go 讀的、由 Go runtime 讀取的變數
+	// Read by the Go runtime, not by main.go
 	runtimeVars := map[string]bool{"GOMEMLIMIT": true}
 	for k := range code {
 		if !doc[k] {
@@ -977,24 +977,24 @@ func TestReadmeEnvVars(t *testing.T) {
 	code, helpers := codeEnvVars(t, src)
 	doc := readmeEnvVars(string(readme))
 	if len(code) == 0 || len(doc) == 0 {
-		t.Fatalf("解析不到變數：code=%v doc=%v", code, doc)
+		t.Fatalf("no variables parsed: code=%v doc=%v", code, doc)
 	}
 	t.Logf("helpers=%v code=%d doc=%d", helpers, len(code), len(doc))
 	missing, extra := envVarDrift(code, doc)
 	if len(missing) > 0 {
-		t.Errorf("main.go 有讀但 README 設定表沒列：%v", missing)
+		t.Errorf("read by main.go but missing in the README configuration table: %v", missing)
 	}
 	if len(extra) > 0 {
-		t.Errorf("README 設定表有列但 main.go 沒讀：%v", extra)
+		t.Errorf("listed in the README configuration table but not read by main.go: %v", extra)
 	}
 
-	// 確認比對真的抓得到差異：把一列改名
+	// Make sure the comparison really detects drift: rename one row
 	renamed := strings.Replace(string(readme), "| `LISTEN` |", "| `LISTEN_ADDR` |", 1)
 	if renamed == string(readme) {
-		t.Fatal("README 找不到 LISTEN 列")
+		t.Fatal("LISTEN row not found in README")
 	}
 	missing, extra = envVarDrift(code, readmeEnvVars(renamed))
 	if fmt.Sprint(missing, extra) != "[LISTEN] [LISTEN_ADDR]" {
-		t.Errorf("改名後 missing=%v extra=%v", missing, extra)
+		t.Errorf("after rename: missing=%v extra=%v", missing, extra)
 	}
 }

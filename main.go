@@ -1,6 +1,6 @@
-// turnstile-gate: 單一執行檔的反向代理，前面加一道 Cloudflare Turnstile 驗證。
-// 通過驗證 → 發 HMAC 簽章 cookie → 之後的請求直接轉發到上游（例如 DSM）。
-// 確定不是真人的 IP（偽造 cookie、偽造或重複送 token）會被封鎖，清單可另開 listener 給路由器拉取。
+// turnstile-gate: a single-binary reverse proxy that puts a Cloudflare Turnstile check in front.
+// Pass the check -> get an HMAC-signed cookie -> later requests go straight to the upstream (e.g. DSM).
+// IPs that are certainly not human (forged cookie, forged or replayed token) are blocked; a separate listener can serve the list to a router.
 package main
 
 import (
@@ -36,27 +36,27 @@ import (
 
 const cookieName = "__gate"
 
-// 設定值由 loadConfig 從環境變數讀入（測試時直接指定）
+// Settings, read from environment variables by loadConfig (tests set them directly)
 var (
 	siteKey   string
 	secretKey string
-	gateKey   []byte   // 隨機長字串，用來簽 cookie
-	upstream  *url.URL // 例：https://192.168.1.10:5001
+	gateKey   []byte   // long random string that signs the cookie
+	upstream  *url.URL // e.g. https://192.168.1.10:5001
 	listen    string
-	// 匯入的憑證（PEM）。兩個都有就啟用 HTTPS；檔案更新後會自動重新載入
+	// Imported certificate (PEM). HTTPS is enabled when both are set; changed files are reloaded automatically
 	certFile, keyFile string
-	// 只有在 Cloudflare 後面時才設 1；直接對外時這個標頭可被偽造
+	// Set to 1 only behind Cloudflare; when directly exposed this header can be forged
 	trustCF bool
 	ttl     time.Duration
-	// 不需驗證的路徑前綴（給手機 App 等），逗號分隔；預設全部都要驗證
+	// Path prefixes that skip verification (mobile apps etc.), comma-separated; by default everything is verified
 	bypass []string
-	// 上游是自簽憑證（DSM 預設）時設 1
+	// Set to 1 when the upstream uses a self-signed certificate (DSM default)
 	insecure bool
-	// 以 IP 連上游、但憑證是網域的（例如 DSM 的 Let's Encrypt）時，設成該網域來驗證憑證；設定後忽略 UPSTREAM_INSECURE
+	// When connecting to the upstream by IP but its certificate is for a domain (e.g. Let's Encrypt on DSM), set that domain to verify it; UPSTREAM_INSECURE is then ignored
 	serverName string
-	// 允許的網域，逗號分隔；設定後其他 Host 一律 421，HTTPS 時 SNI 不符的握手也直接中斷
+	// Allowed domains, comma-separated; once set, any other Host gets 421, and over HTTPS a handshake with another SNI is aborted
 	allowedHosts []string
-	// 封鎖清單 JSON 的監聽位址（只放內部位址）；沒設就不啟用
+	// Listen address for the blocklist JSON (internal addresses only); disabled when unset
 	blocklistListen string
 	logLevel        = new(slog.LevelVar)
 )
@@ -109,13 +109,13 @@ func main() {
 		fatal("config", err)
 	}
 	if insecure && serverName != "" {
-		slog.Warn("UPSTREAM_SERVER_NAME 已設定，忽略 UPSTREAM_INSECURE", "server_name", serverName)
+		slog.Warn("UPSTREAM_SERVER_NAME is set, ignoring UPSTREAM_INSECURE", "server_name", serverName)
 	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(upstream)
 			r.Out.Host = r.In.Host
-			// DSM 信任閘門轉來的 IP 標頭；用戶端自帶的同類標頭一律刪掉，避免偽造 IP 繞過 DSM 的自動封鎖
+			// DSM trusts the IP headers sent by the gate; drop any the client sent, so a forged IP cannot bypass DSM's auto block
 			for _, h := range []string{"Forwarded", "X-Client-IP", "True-Client-IP", "X-Cluster-Client-IP", "CF-Connecting-IP", "X-Original-Forwarded-For"} {
 				r.Out.Header.Del(h)
 			}
@@ -133,7 +133,7 @@ func main() {
 			MaxIdleConnsPerHost: 32,
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if errors.Is(err, context.Canceled) { // 用戶端自己中斷（關分頁、long-poll 被取消）
+			if errors.Is(err, context.Canceled) { // the client went away (closed tab, cancelled long poll)
 				slog.Debug("upstream", "err", err, "path", r.URL.Path)
 				return
 			}
@@ -148,7 +148,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
-		// TLS 握手失敗（含嚴格 SNI 擋下的）等雜訊只在 debug 出現
+		// Noise such as failed TLS handshakes (including those rejected by strict SNI) only shows at debug
 		ErrorLog: log.New(serverLog{}, "", 0),
 	}
 	go blk.run()
@@ -157,7 +157,7 @@ func main() {
 	if err != nil {
 		fatal("listen", err)
 	}
-	// TRUST_CF_HEADER 時 RemoteAddr 是 Cloudflare 節點，不能在 listener 層封鎖，改由 handler 回 403
+	// With TRUST_CF_HEADER, RemoteAddr is a Cloudflare node, so blocking at the listener is not possible; the handler returns 403 instead
 	if !trustCF {
 		ln = blockListener{ln, blk}
 	}
@@ -177,8 +177,8 @@ func main() {
 		}()
 	}
 
-	// 停止容器時會收到 SIGTERM。容器內的 PID 1 不會被訊號的預設動作終止，
-	// Go 最後只能以 exit status 2 結束，所以自己處理：等進行中的請求結束後正常退出
+	// Stopping the container sends SIGTERM. Signal default actions do not terminate PID 1 in a container,
+	// so Go would end with exit status 2. Handle it here: let in-flight requests finish, then exit cleanly
 	done := make(chan struct{})
 	go func() {
 		sig := make(chan os.Signal, 1)
@@ -231,10 +231,10 @@ func newHandler(proxy http.Handler) http.Handler {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		case cookieBadSig, cookieExpired:
-			// 通常是換了 GATE_KEY 或過期：清掉讓使用者重新驗證，不算事件
+			// Usually a rotated GATE_KEY or an expired cookie: clear it and verify again; not an event
 			http.SetCookie(w, gateCookie("", -1))
 		}
-		// 非瀏覽器導覽（XHR、API）直接 401，避免 JSON 請求收到 HTML
+		// Anything but browser navigation (XHR, API) gets 401, so JSON clients never receive HTML
 		if r.Method != http.MethodGet || !strings.Contains(r.Header.Get("Accept"), "text/html") {
 			http.Error(w, "verification required", http.StatusUnauthorized)
 			return
@@ -244,7 +244,7 @@ func newHandler(proxy http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)
 		slog.Debug("request", "ip", ip, "method", r.Method, "host", r.Host, "path", r.URL.Path)
-		// 觸發封鎖的 keep-alive 連線、或 TRUST_CF_HEADER 時（listener 層不封）
+		// Keep-alive connections that triggered a block, or TRUST_CF_HEADER (not blocked at the listener)
 		if blk.blocked(ip) {
 			w.Header().Set("Connection", "close")
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -259,7 +259,7 @@ func newHandler(proxy http.Handler) http.Handler {
 	})
 }
 
-// ---------- 憑證：檔案有變動就重新載入（每分鐘最多檢查一次） ----------
+// ---------- certificate: reloaded when the file changes (checked at most once a minute) ----------
 
 type certLoader struct {
 	mu      sync.Mutex
@@ -300,7 +300,7 @@ func (c *certLoader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 
 var errSNI = errors.New("unknown server name")
 
-// 嚴格 SNI：設了 ALLOWED_HOSTS 時，SNI 不在清單（含用 IP 連線、沒有 SNI）就不送出憑證。不算事件
+// Strict SNI: with ALLOWED_HOSTS set, no certificate is sent when the SNI is not listed (including connections by IP, without SNI). Not an event
 func strictSNI(get func(*tls.ClientHelloInfo) (*tls.Certificate, error)) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return func(hi *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		if len(allowedHosts) > 0 && !allowedHost(hi.ServerName) {
@@ -315,7 +315,7 @@ func strictSNI(get func(*tls.ClientHelloInfo) (*tls.Certificate, error)) func(*t
 	}
 }
 
-// ---------- 驗證頁 ----------
+// ---------- verification page ----------
 
 var page = template.Must(template.New("p").Parse(`<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
@@ -364,8 +364,8 @@ function ok(){say("確認完成！正在前往網站…");document.getElementByI
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=loaded" defer></script>
 </body></html>`))
 
-// 只含標題「請完成驗證以繼續！」這幾個字的子集（Chiron GoRound TC ExtraBold，授權見 fonts/OFL.txt）。
-// 改標題文字就要重新產生，例如用 Google Fonts css2 的 text= 參數或 fonttools 的 pyftsubset
+// Subset containing only the characters of the heading "請完成驗證以繼續！" (Chiron GoRound TC ExtraBold, license in fonts/OFL.txt).
+// Regenerate it when the heading changes, e.g. with the text= parameter of Google Fonts css2 or pyftsubset from fonttools
 //
 //go:embed fonts/gate-heading.woff2
 var headingFont []byte
@@ -389,10 +389,10 @@ func servePage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ---------- 驗證 token、發 cookie ----------
+// ---------- verify the token, issue the cookie ----------
 
-// serverLog：http.Server 的錯誤日誌。TLS 握手失敗（掃描器、嚴格 SNI）是日常雜訊，記 debug；
-// 其他（panic、Accept 錯誤、HTTP/2 錯誤）記 error。
+// serverLog is the error log of http.Server. Failed TLS handshakes (scanners, strict SNI) are routine noise and go to debug;
+// everything else (panics, Accept errors, HTTP/2 errors) goes to error.
 type serverLog struct{}
 
 func (serverLog) Write(p []byte) (int, error) {
@@ -406,10 +406,10 @@ func (serverLog) Write(p []byte) (int, error) {
 }
 
 func verify(w http.ResponseWriter, r *http.Request) {
-	// Turnstile token 約 2 KB，表單不需要更大
+	// A Turnstile token is about 2 KB; the form never needs more
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {
-		// 沒讀完的 body（使用者中途離開、連線中斷）不能當成空 token，否則會誤封
+		// A partly read body (user left, connection dropped) must not count as an empty token, or a person could be blocked
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
 			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
@@ -445,7 +445,7 @@ func verify(w http.ResponseWriter, r *http.Request) {
 
 var siteverifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 
-// codes 是 Cloudflare 的 error-codes，另加閘門自己判斷的 empty-token、hostname-mismatch；err 是連線或解碼錯誤
+// codes holds Cloudflare's error-codes plus the gate's own empty-token and hostname-mismatch; err is a connection or decoding error
 type svResult struct {
 	ok    bool
 	codes []string
@@ -478,14 +478,14 @@ func siteverify(token, ip, host string) svResult {
 		}
 		return svResult{codes: res.Errors}
 	}
-	// token 必須是在本網域產生的
+	// The token must have been issued on this domain
 	if res.Hostname != "" && normHost(res.Hostname) != normHost(host) {
 		return svResult{codes: []string{"hostname-mismatch"}}
 	}
 	return svResult{ok: true}
 }
 
-// strong：立即封鎖；weak：10 分鐘內第 2 次才封鎖；""：閘門設定或 Cloudflare 的問題，不算事件
+// strong: block at once; weak: block on the second hit within 10 minutes; "": a gate configuration or Cloudflare problem, not an event
 func (s svResult) signal() string {
 	if s.ok || s.err != nil {
 		return ""
@@ -530,7 +530,7 @@ func gateCookie(v string, maxAge int) *http.Cookie {
 	}
 }
 
-// 數值越大越寬鬆；多個同名 cookie 取最大值
+// Higher means more lenient; with several cookies of the same name the highest wins
 type cookieStatus int
 
 const (
@@ -545,7 +545,7 @@ func (s cookieStatus) String() string {
 	return [...]string{"none", "malformed", "badsig", "expired", "valid"}[s]
 }
 
-// 日後改 cookie 格式時，舊格式必須判為 badsig（清除、不算事件），否則所有人都會被當成 malformed 封鎖
+// If the cookie format ever changes, the old format must map to badsig (cleared, not an event); otherwise everyone would be blocked as malformed
 func cookieState(r *http.Request) cookieStatus {
 	st := cookieNone
 	for _, c := range r.CookiesNamed(cookieName) {
@@ -577,8 +577,8 @@ func parseCookie(v string) cookieStatus {
 	return cookieValid
 }
 
-// 不把閘門 cookie 傳給上游。直接處理標頭文字：r.Cookies() 加 AddCookie 會丟掉或改寫
-// net/http 不接受的 cookie（JSON、非 ASCII 等），其他 cookie 必須原樣轉發
+// Keeps the gate cookie from reaching the upstream. Works on the raw header: r.Cookies() plus AddCookie would drop or rewrite
+// cookies that net/http rejects (JSON, non-ASCII, ...), and all other cookies must be forwarded unchanged
 func stripGateCookie(r *http.Request) {
 	var keep []string
 	for _, h := range r.Header.Values("Cookie") {
@@ -596,25 +596,25 @@ func stripGateCookie(r *http.Request) {
 	}
 }
 
-// ---------- 封鎖 ----------
+// ---------- blocking ----------
 
 const (
 	tableMax     = 50000
 	weakWindow   = 10 * time.Minute
 	strikeWindow = 7 * 24 * time.Hour
 	sweepEvery   = 10 * time.Minute
-	// RouterOS /tool/fetch output=user 讀回上限 64512 bytes。最長一筆是 IPv6 前綴
-	// （ffff:ffff:ffff:ffff::/64、verify_fail、ttl 6 位、strike 3 位）含逗號 82 bytes，
-	// 700 筆約 57.5 KB；strike 到 10 位數也仍在上限內
+	// RouterOS /tool/fetch output=user reads at most 64512 bytes. The longest entry is an IPv6 prefix
+	// (ffff:ffff:ffff:ffff::/64, verify_fail, 6-digit ttl, 3-digit strike): 82 bytes with the comma,
+	// so 700 entries are about 57.5 KB; even a 10-digit strike stays within the limit
 	blocklistMax = 700
 )
 
 type offender struct {
-	until    time.Time // 封鎖到期；零值 = 未封鎖
-	strikes  int       // 7 天內被封鎖的次數
-	lastHit  time.Time // 最後一次被封鎖（判斷 7 天視窗）
-	failedAt time.Time // 最後一次 verify_fail（判斷 10 分鐘視窗）
-	event    string    // 最後一次封鎖的事件，給封鎖清單
+	until    time.Time // end of the block; zero value = not blocked
+	strikes  int       // blocks within 7 days
+	lastHit  time.Time // last time it was blocked (7-day window)
+	failedAt time.Time // last verify_fail (10-minute window)
+	event    string    // event of the last block, for the blocklist
 }
 
 type blocker struct {
@@ -622,7 +622,7 @@ type blocker struct {
 	m        map[string]*offender // key = blockKey
 	max      int
 	now      func() time.Time
-	fullTill time.Time // 表滿且全部在封鎖中：最早解封前不再掃描
+	fullTill time.Time // table full and everything blocked: no rescan before the earliest expiry
 }
 
 var blk = newBlocker()
@@ -631,8 +631,8 @@ func newBlocker() *blocker {
 	return &blocker{m: map[string]*offender{}, max: tableMax, now: time.Now}
 }
 
-// 封鎖鍵：IPv4 為單一位址；IPv6 為 /64 前綴（同一用戶端可在 /64 內任意換位址）。
-// 私有、loopback、link-local（含 fc00::/7、fe80::/10、::1 與 IPv4-mapped 的私有 IPv4）一律不封，回傳 false
+// Block key: the single address for IPv4, the /64 prefix for IPv6 (a client can use any address in its /64).
+// Private, loopback and link-local addresses (including fc00::/7, fe80::/10, ::1 and IPv4-mapped private IPv4) are never blocked; returns false
 func blockKey(ip string) (string, bool) {
 	a, err := netip.ParseAddr(ip)
 	if err != nil {
@@ -660,7 +660,7 @@ func (b *blocker) blocked(ip string) bool {
 	return o != nil && o.until.After(b.now())
 }
 
-// 事件日誌由呼叫端記錄；回傳 true 表示此 IP 現在封鎖中
+// The caller logs the event; returns true when the IP is now blocked
 func (b *blocker) hit(ip, event, signal string) bool {
 	k, ok := blockKey(ip)
 	if !ok {
@@ -683,7 +683,7 @@ func (b *blocker) hit(ip, event, signal string) bool {
 		o = &offender{}
 		b.m[k] = o
 	}
-	// 同時多條連線觸發時不重複加重
+	// Several connections triggering at once must not escalate the block
 	if o.until.After(now) {
 		return true
 	}
@@ -719,7 +719,7 @@ func blockFor(strikes int) time.Duration {
 	return 7 * 24 * time.Hour
 }
 
-// 表滿：刪一筆沒在封鎖、lastHit 最舊的項目；全部都在封鎖中就回 false。呼叫端持有鎖
+// Table full: delete the unblocked entry with the oldest lastHit; returns false when all are blocked. The caller holds the lock
 func (b *blocker) evict(now time.Time) bool {
 	var victim string
 	var oldest, soonest time.Time
@@ -742,7 +742,7 @@ func (b *blocker) evict(now time.Time) bool {
 	return true
 }
 
-// 刪除封鎖、累犯、verify_fail 紀錄都已過期的項目；回傳剩餘筆數與封鎖中筆數
+// Deletes entries whose block, strike and verify_fail records have all expired; returns the remaining and the blocked count
 func (b *blocker) sweep() (entries, blocked int) {
 	now := b.now()
 	b.mu.Lock()
@@ -777,7 +777,7 @@ type entry struct {
 	Strike int    `json:"strike"`
 }
 
-// 目前封鎖中的 IPv4 位址、IPv6 /64 前綴與剩餘秒數（無條件進位）
+// Blocked IPv4 addresses and IPv6 /64 prefixes with the seconds left (rounded up)
 func (b *blocker) list() []entry {
 	now := b.now()
 	b.mu.Lock()
@@ -793,7 +793,7 @@ func (b *blocker) list() []entry {
 	return out
 }
 
-// 記錄事件並交給封鎖表；回傳 true 表示此 IP 現在封鎖中
+// Logs the event and passes it to the block table; returns true when the IP is now blocked
 func report(r *http.Request, ip, event, signal string, codes []string) bool {
 	ua := r.UserAgent()
 	if len(ua) > 256 {
@@ -816,7 +816,7 @@ type blockListener struct {
 	b *blocker
 }
 
-// 封鎖中的來源在 TLS 握手前直接關閉
+// Closes connections from blocked sources before the TLS handshake
 func (l blockListener) Accept() (net.Conn, error) {
 	for {
 		c, err := l.Listener.Accept()
@@ -864,7 +864,7 @@ func serveBlocklist(w http.ResponseWriter, r *http.Request) {
 	}{blk.now().UTC().Format(time.RFC3339), items})
 }
 
-// ---------- 小工具 ----------
+// ---------- helpers ----------
 
 func clientIP(r *http.Request) string {
 	if trustCF {
@@ -879,9 +879,9 @@ func clientIP(r *http.Request) string {
 	return strings.Trim(h, "[]")
 }
 
-// 只允許站內相對路徑，防止 open redirect。
-// http.Redirect 會再做 path.Clean（/./\x → /\x），所以先照同樣方式整理、再檢查一次並回傳整理後的值；
-// 瀏覽器會忽略網址裡的 TAB、換行（/<TAB>/x 等於 //x），含控制字元一律拒絕
+// Allows only same-site relative paths, to prevent open redirects.
+// http.Redirect runs path.Clean again (/./\x -> /\x), so clean the same way first, check once more and return the cleaned value;
+// browsers ignore TAB and newlines in URLs (/<TAB>/x equals //x), so anything with control characters is rejected
 func safeNext(n string) string {
 	bad := func(s string) bool {
 		return !strings.HasPrefix(s, "/") || strings.HasPrefix(s, "//") || strings.HasPrefix(s, "/\\")
@@ -912,7 +912,7 @@ func hasPrefix(p string, list []string) bool {
 	return false
 }
 
-// ServeMux 不會清理 %2e%2e、..%2f 這類編碼過的 ..，原樣轉給上游後可能被正規化成前綴以外的路徑
+// ServeMux does not clean encoded .. such as %2e%2e or ..%2f; forwarded as is, the upstream might normalize it to a path outside the prefix
 func hasDotDot(p string) bool {
 	for _, s := range strings.FieldsFunc(p, func(c rune) bool { return c == '/' || c == '\\' }) {
 		if s == ".." {
@@ -922,7 +922,7 @@ func hasDotDot(p string) bool {
 	return false
 }
 
-// CERT_FILE、KEY_FILE 都沒設時，若掛載了 /cert/fullchain.pem 與 /cert/privkey.pem 就直接使用
+// With neither CERT_FILE nor KEY_FILE set, use /cert/fullchain.pem and /cert/privkey.pem if they are mounted
 func certPaths() (string, string) {
 	c, k := os.Getenv("CERT_FILE"), os.Getenv("KEY_FILE")
 	if c != "" || k != "" {
@@ -938,7 +938,7 @@ func certPaths() (string, string) {
 	return dc, dk
 }
 
-// 沒設 ALLOWED_HOSTS 時不檢查（Host 與 SNI 共用）
+// No check when ALLOWED_HOSTS is unset (shared by Host and SNI)
 func allowedHost(h string) bool {
 	if len(allowedHosts) == 0 {
 		return true
@@ -952,7 +952,7 @@ func allowedHost(h string) bool {
 	return false
 }
 
-// 去掉 port 與結尾的 .（ninja.example.me. 是合法寫法），轉小寫
+// Strips the port and the trailing dot (ninja.example.me. is valid) and lowercases
 func normHost(h string) string {
 	return strings.ToLower(strings.TrimSuffix(stripPort(h), "."))
 }

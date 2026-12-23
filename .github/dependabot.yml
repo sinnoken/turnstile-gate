@@ -1,5 +1,5 @@
-# workflow 的 action 與 Dockerfile 的基底映像有新版時自動開 PR
-# 本專案沒有 Go 外部依賴（無 go.sum），所以不追蹤 gomod
+# Opens a PR when a workflow action or the Dockerfile base image has a new version
+# The project has no external Go dependencies (no go.sum), so gomod is not tracked
 version: 2
 updates:
   - package-ecosystem: github-actions
