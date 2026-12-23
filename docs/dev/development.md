@@ -13,6 +13,7 @@ For people building it themselves, changing the code or sending a PR.
 Run these before committing code; `gofmt`, `vet`, the tests and the arm64 build must all pass:
 
 ```bash
+gofmt -l .                                 # must print nothing
 go vet ./...
 go test ./...                              # needs no environment variables
 go test -run TestSafeNext -v ./...         # a single test
@@ -21,11 +22,7 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null .   # the router's t
 
 `go test -race` needs cgo; leave it to CI if there is no local C compiler.
 
-`main.go`, `Dockerfile` and `README.md` use CRLF line endings; keep them when editing. For the gofmt check, convert to an LF copy first:
-
-```bash
-tr -d '\r' < main.go > /tmp/x.go && gofmt -l /tmp/x.go
-```
+All text files use LF, on Windows too (`.gitattributes`).
 
 When the handler, listener, blocking or blocklist changes, also test end to end: start the gate in HTTP mode (no certificate) and use `curl` to check the affected cases, for example that a mismatched `Host` returns `421`, the verification page returns `200` with its security headers, and `/blocklist.json` returns valid JSON.
 

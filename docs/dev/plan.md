@@ -109,7 +109,6 @@ CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o gate-arm64 .
 - `go test` needs no environment variables; time can be injected, and siteverify is mocked with `httptest.Server`.
 - `go test -race` needs cgo (gcc); if the local Windows machine does not have it, run `go test ./...` and leave `-race` to CI.
 - Git Bash converts arguments and environment variables that start with `/`, such as `/b/` and `next=/x`, to Windows paths; prefix the command with `MSYS_NO_PATHCONV=1`.
-- `sed -i` in Git Bash strips CRLF; `main.go`, Dockerfile and README are CRLF, so edit them with an editor or `perl -pi`, and afterwards confirm that the CR count equals the LF count.
 - Check the CSS and JavaScript of the verification page in a real browser; curl cannot reveal styling errors.
 - Local end-to-end: use `python -m http.server` as a fake upstream, run the gate with `LISTEN=:8095`, and simulate with `curl -H "Host: ..."`; to simulate public IPs, temporarily set `TRUST_CF_HEADER=1` and add `CF-Connecting-IP` (this goes through the handler layer; the listener layer is covered by unit tests).
 - Use 7.24+ syntax for RouterOS commands, and check the official manual before writing them.
