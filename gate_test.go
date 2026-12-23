@@ -1001,19 +1001,19 @@ func TestReadmeEnvVars(t *testing.T) {
 
 // The font subset only has the characters recorded in gate-heading.txt; other characters silently fall back to a system font
 func TestHeadingFontMatchesPage(t *testing.T) {
-	src, err := os.ReadFile("main.go")
+	src, err := os.ReadFile("web/gate.html")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := regexp.MustCompile(`<h1>([^<]+)</h1>`).FindSubmatch(src)
 	if m == nil {
-		t.Fatal("no <h1> found in main.go")
+		t.Fatal("no <h1> found in web/gate.html")
 	}
-	txt, err := os.ReadFile("fonts/gate-heading.txt")
+	txt, err := os.ReadFile("web/fonts/gate-heading.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, want := strings.TrimSpace(string(txt)), string(m[1]); got != want {
-		t.Errorf("heading font was generated for %q but the page says %q; run: python fonts/subset.py", got, want)
+		t.Errorf("heading font was generated for %q but the page says %q; run: python web/fonts/subset.py", got, want)
 	}
 }

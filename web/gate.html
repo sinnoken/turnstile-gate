@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>安全確認</title>
+<style>
+@font-face{font-family:"Gate Heading";font-weight:800;font-display:swap;src:url(/__gate/h.woff2) format("woff2")}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;color:#2d3b2a;background:#e3e0eb radial-gradient(#f2f1f6 22%,transparent 23%);background-size:22px 22px}
+main{width:100%;max-width:440px;display:flex;flex-direction:column;align-items:center;gap:24px;text-align:center}
+p{margin:0}
+.eb{font-size:18px;font-weight:700;letter-spacing:.08em;color:#4a7f69}
+.s{color:#d75351}.s::before{content:"★"}
+h1{margin:0;padding:14px 28px;border:3px solid #382d39;border-radius:20px;box-shadow:5px 5px 0 #382d39;background:#fff;color:#2d3b2a;font:800 36px/1.2 "Gate Heading",system-ui,sans-serif}
+.er{width:100%;padding:12px 24px;background:#444;color:#fff;font-size:15px;font-weight:700}
+section{width:100%;padding:24px;border:6px solid #64af91;background:#fff;display:flex;flex-direction:column;align-items:center;gap:16px}
+#st{font-size:15px;line-height:1.75}
+.fn{font-size:12px;line-height:1.6;color:#3b3b3d}
+@media(prefers-color-scheme:dark){
+body{color:#fff;background:linear-gradient(#7d34b3 1px,transparent 1px),linear-gradient(90deg,#7d34b3 1px,transparent 1px) #6f23a7;background-size:32px 32px}
+.eb{color:#0adaca}.s{color:#f997d2}.s::before{content:"☆"}
+h1{background:#fdbae6;border-color:#340d50;box-shadow:5px 5px 0 #340d50;color:#340d50}
+section{background:#340d50;border-color:#340d50}
+.fn{color:#e0d0f0}
+}
+</style></head><body><main>
+<p class="eb"><span class="s" aria-hidden="true"></span> SECURITY CHECK <span class="s" aria-hidden="true"></span></p>
+<h1>請完成驗證以繼續！</h1>
+{{if .Err}}<p class="er" role="alert">這次沒有確認成功，請再試一次！</p>{{end}}
+<section>
+<noscript><p>請開啟 JavaScript，才能完成驗證。</p></noscript>
+<form id="f" method="post" action="/__gate/verify">
+<input type="hidden" name="next" value="{{.Next}}">
+<div class="cf-turnstile" data-sitekey="{{.SiteKey}}" data-callback="ok"></div>
+</form>
+<p id="st">驗證元件載入中…</p>
+</section>
+<p class="fn">{{if .Err}}一直失敗的話，請關閉廣告封鎖或換個瀏覽器。{{else}}一段時間內不用再驗證。需要啟用 Cookie 與 JavaScript。{{end}}</p>
+</main>
+<script>
+function say(t){document.getElementById("st").textContent=t}
+function loaded(){say("確認你不是機器人後，就會自動前往網站。")}
+function ok(){say("確認完成！正在前往網站…");document.getElementById("f").submit()}
+</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=loaded" defer></script>
+</body></html>

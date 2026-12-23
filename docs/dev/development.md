@@ -4,7 +4,7 @@ For people changing the code or sending a PR. To just build the binary or image,
 
 ## Principles
 
-- A single `main.go` using only the Go standard library; no third-party packages.
+- A single `main.go` using only the Go standard library; no third-party packages. The verification page lives in `web/`.
 - Documentation and code comments are in English. The verification page itself is in Traditional Chinese.
 - A change in behavior updates the matching document in the same commit (see [Documentation](#documentation)).
 
@@ -44,21 +44,23 @@ When upgrading Go, change `go.mod` and `golang:<version>-alpine` in the `Dockerf
 
 ## Verification page
 
-The CSS and JS of the verification page are embedded in the template in `main.go`. Check them in a real browser in both light and dark mode; curl does not reveal styling errors.
+The verification page is `web/gate.html`, a Go `html/template` that contains its own CSS and JS and is embedded into the binary at build time. `servePage` in `main.go` passes it `SiteKey`, `Next` (where to return to) and `Err` (the last attempt failed); changing only the looks does not touch `main.go`.
+
+Rebuild after every change and check the page in a real browser in both light and dark mode; curl does not reveal styling errors.
 
 ### Changing the heading
 
-The heading font `fonts/gate-heading.woff2` is a subset containing only the characters of the heading (license in `fonts/OFL.txt`); any other character falls back to a system font.
+The heading font `web/fonts/gate-heading.woff2` is a subset containing only the characters of the heading (license in `web/fonts/OFL.txt`); any other character falls back to a system font.
 
-1. Edit the `<h1>` in `main.go`.
+1. Edit the `<h1>` in `web/gate.html`.
 2. Regenerate the subset (Python 3 standard library only, needs network access to Google Fonts):
 
    ```bash
-   python fonts/subset.py
+   python web/fonts/subset.py
    ```
 
    It reads the `<h1>`, checks that the font covers every character, and writes `gate-heading.woff2` and `gate-heading.txt`. Commit both; `TestHeadingFontMatchesPage` fails if the heading and `gate-heading.txt` differ.
-3. Rename the font URL `/__gate/h.woff2` (the route and `@font-face` in `main.go`, and the endpoint table in the README). Browsers cache the font for a year, so returning visitors would otherwise keep the old subset.
+3. Rename the font URL `/__gate/h.woff2` (the route in `main.go`, `@font-face` in `web/gate.html`, and the endpoint table in the README). Browsers cache the font for a year, so returning visitors would otherwise keep the old subset.
 4. Rebuild and check the page in a browser in light and dark mode.
 
 ## Documentation

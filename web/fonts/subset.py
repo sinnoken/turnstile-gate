@@ -1,6 +1,6 @@
-"""Regenerate the heading font subset from the <h1> text in main.go.
+"""Regenerate the heading font subset from the <h1> text in gate.html.
 
-Usage (needs network access to Google Fonts): python fonts/subset.py
+Usage (needs network access to Google Fonts): python web/fonts/subset.py
 """
 import re
 import urllib.error
@@ -49,10 +49,10 @@ def has_glyph(char):
 
 
 def main():
-    source = (FONTS.parent / "main.go").read_text(encoding="utf-8")
+    source = (FONTS.parent / "gate.html").read_text(encoding="utf-8")
     heading = re.search(r"<h1>([^<]+)</h1>", source)
     if not heading:
-        raise SystemExit("no <h1> found in main.go")
+        raise SystemExit("no <h1> found in gate.html")
     text = heading[1]
 
     chars = sorted(set(text) - {" "})

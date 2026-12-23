@@ -154,6 +154,6 @@ See [Security model and FAQ](docs/security.md): Why not put Turnstile directly i
 
 [MIT](LICENSE)
 
-The heading font of the verification page is [Chiron GoRound TC](https://github.com/chiron-fonts/chiron-go-round-tc), licensed under SIL OFL 1.1 (see [fonts/OFL.txt](fonts/OFL.txt)).
+The heading font of the verification page is [Chiron GoRound TC](https://github.com/chiron-fonts/chiron-go-round-tc), licensed under SIL OFL 1.1 (see [web/fonts/OFL.txt](web/fonts/OFL.txt)).
 
 This project is not affiliated with Cloudflare, Synology or MikroTik; all trademarks belong to their owners.
