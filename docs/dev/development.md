@@ -41,7 +41,7 @@ docker buildx build --platform linux/arm64 -o type=docker,dest=turnstile-gate-ar
 
 ## CI
 
-Pushes to `main` make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:latest`. Pushing a `v*` tag also publishes a versioned image (e.g. `:1.0.0`, useful for [rolling back](../deploy-mikrotik.md#rolling-back)) and creates a [Release](https://github.com/sinnoken/turnstile-gate/releases) with tar files that RouterOS can import directly for `arm64`, `armv7` and `amd64`, plus SHA-256 checksums.
+Pushes to `main` make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:latest`. To release, run `gh release create vX.Y.Z --target <full SHA> --notes-file <file>`. The `v*` tag it creates also publishes a versioned image (e.g. `:1.0.0`, useful for [rolling back](../deploy-mikrotik.md#rolling-back)) and attaches tar files that RouterOS can import directly for `arm64`, `armv7` and `amd64`, plus SHA-256 checksums, to the [Release](https://github.com/sinnoken/turnstile-gate/releases). A tag pushed without a Release makes the `release` job fail.
 
 `.github/workflows/build.yml`:
 
@@ -50,7 +50,7 @@ Pushes to `main` make GitHub Actions publish `ghcr.io/sinnoken/turnstile-gate:la
 | `test` | `gofmt`, `go vet`, `go test -race`, `govulncheck` (with the Go version from `go.mod`), build |
 | `image` | Multi-arch image pushed to GHCR (`main` → `:latest`; `v*` tag → versioned image) |
 | `routeros-tar` | tar files for RouterOS import for `arm64`, `armv7` and `amd64`, only on `v*` tags or when started manually |
-| `release` | Attaches the tar files and SHA-256 checksums to the Release, only on `v*` tags; keeps its notes, so write them when creating it with `gh release create` |
+| `release` | Attaches the tar files and SHA-256 checksums to the existing Release with `gh release upload`, only on `v*` tags; does not touch its notes |
 
 Changes only in documentation do not trigger a build, except `docs/configuration.md`, which a test reads. A newer push to the same branch cancels the build still running; tag builds are never cancelled.
 
