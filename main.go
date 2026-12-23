@@ -364,8 +364,8 @@ function ok(){say("確認完成！正在前往網站…");document.getElementByI
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=loaded" defer></script>
 </body></html>`))
 
-// Subset containing only the characters of the heading "請完成驗證以繼續！" (Chiron GoRound TC ExtraBold, license in fonts/OFL.txt).
-// Regenerate it when the heading changes, e.g. with the text= parameter of Google Fonts css2 or pyftsubset from fonttools
+// Subset containing only the characters of the <h1> heading (Chiron GoRound TC ExtraBold, license in fonts/OFL.txt).
+// After changing the heading, run: python fonts/subset.py
 //
 //go:embed fonts/gate-heading.woff2
 var headingFont []byte

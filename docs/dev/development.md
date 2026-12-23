@@ -42,7 +42,22 @@ When upgrading Go, change `go.mod` and `golang:<version>-alpine` in the `Dockerf
 
 ## Verification page
 
-The CSS and JS of the verification page are embedded in the template in `main.go`. Check them in a real browser in both light and dark mode; curl does not reveal styling errors. The heading font `fonts/gate-heading.woff2` is a subset containing only the heading characters, so **changing the heading text requires regenerating the subset** (license in `fonts/OFL.txt`).
+The CSS and JS of the verification page are embedded in the template in `main.go`. Check them in a real browser in both light and dark mode; curl does not reveal styling errors.
+
+### Changing the heading
+
+The heading font `fonts/gate-heading.woff2` is a subset containing only the characters of the heading (license in `fonts/OFL.txt`); any other character falls back to a system font.
+
+1. Edit the `<h1>` in `main.go`.
+2. Regenerate the subset (Python 3 standard library only, needs network access to Google Fonts):
+
+   ```bash
+   python fonts/subset.py
+   ```
+
+   It reads the `<h1>`, checks that the font covers every character, and writes `gate-heading.woff2` and `gate-heading.txt`. Commit both; `TestHeadingFontMatchesPage` fails if the heading and `gate-heading.txt` differ.
+3. Rename the font URL `/__gate/h.woff2` (the route and `@font-face` in `main.go`, and the endpoint table in the README). Browsers cache the font for a year, so returning visitors would otherwise keep the old subset.
+4. Rebuild and check the page in a browser in light and dark mode.
 
 ## Documentation
 
