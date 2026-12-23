@@ -4,9 +4,24 @@ For people building it themselves, changing the code or sending a PR.
 
 ## Principles
 
+- **Light, lean, effective**; do not add complexity for theoretical risks; adjust based on real data.
+- Turnstile only stops bots and does not authenticate users; authentication is left to the DSM password and 2FA.
+- **Better to miss a bot than to block a person**: block only IPs that are "definitely not a person".
+- The block table holds only IPs that **actively did something**; noise from blind scans and wrong domains is left to strict SNI, the `Host` check and router rate limiting.
+- Thresholds, durations and limits are hard-coded constants, not environment variables.
+- Do not use CrowdSec, Anubis, ALTCHA or AbuseIPDB.
 - A single `main.go` using only the Go standard library; no third-party packages. The verification page lives in `web/`.
 - Documentation and code comments are in English. The verification page itself is in Traditional Chinese.
 - A change in behavior updates the matching document in the same commit (see [Documentation](#documentation)).
+
+## Do not do
+
+- Do not add events that "a person can also trigger" (for example, requests without a cookie).
+- Do not give the container RouterOS API credentials (RouterOS cannot grant access to address-list only).
+- Do not forward DSM ports 80, 5000 or 5001 directly to the outside; that bypasses the gate.
+- Do not enable `TRUST_CF_HEADER` by default when directly exposed; it lets attackers forge the source IP.
+- Do not add third-party Go packages; keep to the standard library, a single `main.go` and a single binary (CI tools such as `govulncheck` do not count as dependencies).
+- Do not change the cookie format without a transition period: the old format must be classified as `badsig` (cleared, not counted as an event) for at least one `SESSION_HOURS`; otherwise everyone's old cookies are treated as `malformed` and everyone gets blocked.
 
 ## Commands
 
@@ -25,6 +40,10 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null .   # the router's t
 All text files use LF, on Windows too (`.gitattributes`).
 
 When the handler, listener, blocking or blocklist changes, also test end to end: start the gate in HTTP mode (no certificate) and use `curl` to check the affected cases, for example that a mismatched `Host` returns `421`, the verification page returns `200` with its security headers, and `/blocklist.json` returns valid JSON.
+
+- Git Bash converts arguments and environment variables that start with `/`, such as `/b/` and `next=/x`, to Windows paths; prefix the command with `MSYS_NO_PATHCONV=1`.
+- Local end-to-end: use `python -m http.server` as a fake upstream, run the gate with `LISTEN=:8095`, and simulate with `curl -H "Host: ..."`; to simulate public IPs, temporarily set `TRUST_CF_HEADER=1` and add `CF-Connecting-IP` (this goes through the handler layer; the listener layer is covered by unit tests).
+- Use 7.24+ syntax for RouterOS commands, and check the official manual before writing them.
 
 ## Building
 

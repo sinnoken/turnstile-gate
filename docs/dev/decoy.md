@@ -20,7 +20,7 @@ Add one more way of handling requests on top of blocking ([docs/blocking.md](../
 
 ### Principles
 
-- Follow [plan.md](plan.md) §2.1.
+- Follow [Principles](development.md#principles) and [Do not do](development.md#do-not-do).
 - About 60 lines, implemented inside the gate (no separate service or firewall rules); keep a single `main.go` and use only the standard library.
 - **Better to miss a bot than to block a person**: any path that a person might trigger must not be a decoy.
 - Parameters and lists are hard-coded constants.

@@ -19,6 +19,6 @@ Not needed to run the gate; these are in [`dev/`](dev/).
 
 | Document | Covers |
 |---|---|
-| [`dev/development.md`](dev/development.md) | Building, development and testing: commands, line endings, CI, Go version, verification page font, documentation rules |
+| [`dev/development.md`](dev/development.md) | Building, development and testing: principles and prohibitions, commands, line endings, CI, Go version, verification page font, documentation rules |
 | [`dev/plan.md`](dev/plan.md) | Development plan: unfinished work and acceptance criteria |
 | [`dev/decoy.md`](dev/decoy.md) | Design of the decoy login page (optional) |
