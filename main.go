@@ -36,6 +36,9 @@ import (
 
 const cookieName = "__gate"
 
+// Anyone who passed once can try keys offline against the signature in their cookie
+const minGateKey = 32
+
 // Settings, read from environment variables by loadConfig (tests set them directly)
 var (
 	siteKey   string
@@ -141,6 +144,10 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel})))
 	if err := loadConfig(); err != nil {
 		fatal("config", err)
+	}
+	// Only a warning: refusing to start would take down a deployed gate on update
+	if len(gateKey) < minGateKey {
+		slog.Warn("GATE_KEY is short and may be guessed", "length", len(gateKey), "recommended", minGateKey)
 	}
 	if insecure && serverName != "" {
 		slog.Warn("UPSTREAM_SERVER_NAME is set, ignoring UPSTREAM_INSECURE", "server_name", serverName)

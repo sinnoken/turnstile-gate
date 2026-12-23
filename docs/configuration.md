@@ -8,7 +8,7 @@ Everything is set through environment variables.
 |---|:-:|---|---|
 | `TURNSTILE_SITEKEY` | ✅ | | Turnstile Site Key |
 | `TURNSTILE_SECRET` | ✅ | | Turnstile Secret Key |
-| `GATE_KEY` | ✅ | | Key that signs the cookie; `openssl rand -hex 32` is recommended |
+| `GATE_KEY` | ✅ | | Key that signs the cookie; `openssl rand -hex 32` is recommended. A key shorter than 32 characters only logs a warning at startup, but can be guessed offline by anyone who passed verification once |
 | `UPSTREAM` | ✅ | | Upstream address, e.g. `https://192.168.1.10:5001` |
 | `UPSTREAM_INSECURE` | | off | `1` = do not verify the upstream certificate (when it is self-signed) |
 | `UPSTREAM_SERVER_NAME` | | | Verify the upstream certificate against this domain name (when `UPSTREAM` uses an IP but the certificate is for a domain, e.g. a Let's Encrypt certificate on DSM). `UPSTREAM_INSECURE` is ignored when this is set |

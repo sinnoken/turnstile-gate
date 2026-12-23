@@ -90,7 +90,7 @@ The level is set with `LOG_LEVEL` (see [Configuration](configuration.md)). Logs 
 |---|---|
 | `debug` | Every request (`request`), connections dropped by the listener (`dropped`), handshakes with an SNI mismatch (`sni rejected`), other TLS handshake failures (`http: TLS handshake error ...`), `Host` mismatches (`misdirected`) |
 | `info` (default) | Events (`event`), startup (`start`, `blocklist`), shutdown (`shutdown`), certificate loading (`certificate loaded`), one line per hour with the table size (`table`) |
-| `warn` | Blocks (`blocked`, with `duration` as `1h0m0s`, `24h0m0s` or `168h0m0s`), table full and nothing can be added (`table full`), blocklist truncated (`blocklist truncated`), both `UPSTREAM_SERVER_NAME` and `UPSTREAM_INSECURE` set (`UPSTREAM_SERVER_NAME is set, ignoring UPSTREAM_INSECURE`) |
+| `warn` | Blocks (`blocked`, with `duration` as `1h0m0s`, `24h0m0s` or `168h0m0s`), table full and nothing can be added (`table full`), blocklist truncated (`blocklist truncated`), both `UPSTREAM_SERVER_NAME` and `UPSTREAM_INSECURE` set (`UPSTREAM_SERVER_NAME is set, ignoring UPSTREAM_INSECURE`), `GATE_KEY` too short (`GATE_KEY is short and may be guessed`) |
 | `error` | siteverify connection or configuration errors (`siteverify`), upstream errors (`upstream`; when the client itself disconnected, only logged at `debug`), certificate reload failure (`reload cert failed, keep old`), exit after a startup failure (`config`, `listen`, `load cert`, `blocklist listen`, `blocklist serve`, `serve`; the cause is in the `err` field) |
 
 The `ip` field of `blocked` and `table full` is the block unit (a `/64` prefix for IPv6); the `ip` of `event`, `request`, `dropped`, `misdirected`, `sni rejected` and `siteverify` is the client's actual address.
