@@ -577,14 +577,22 @@ func parseCookie(v string) cookieStatus {
 	return cookieValid
 }
 
-// 不把閘門 cookie 傳給上游
+// 不把閘門 cookie 傳給上游。直接處理標頭文字：r.Cookies() 加 AddCookie 會丟掉或改寫
+// net/http 不接受的 cookie（JSON、非 ASCII 等），其他 cookie 必須原樣轉發
 func stripGateCookie(r *http.Request) {
-	cs := r.Cookies()
-	r.Header.Del("Cookie")
-	for _, c := range cs {
-		if c.Name != cookieName {
-			r.AddCookie(c)
+	var keep []string
+	for _, h := range r.Header.Values("Cookie") {
+		for _, c := range strings.Split(h, ";") {
+			c = strings.TrimSpace(c)
+			name, _, _ := strings.Cut(c, "=")
+			if c != "" && strings.TrimSpace(name) != cookieName {
+				keep = append(keep, c)
+			}
 		}
+	}
+	r.Header.Del("Cookie")
+	if len(keep) > 0 {
+		r.Header.Set("Cookie", strings.Join(keep, "; "))
 	}
 }
 

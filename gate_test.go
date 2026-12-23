@@ -503,6 +503,13 @@ func TestStripGateCookie(t *testing.T) {
 		{"split headers", []string{"id=abc", "__gate=1.a", "lang=zh-TW"}, "id=abc; lang=zh-TW"},
 		{"similar names kept", []string{"__gate2=x; __gate=1.a; x__gate=y; __GATE=z"}, "__gate2=x; x__gate=y; __GATE=z"},
 		{"quoted and base64 values", []string{`a="q"; __gate=1.a; b=eA==`}, `a="q"; b=eA==`},
+		// 其他 cookie 要原樣轉發，包括 net/http 解析時不接受的內容
+		{"json value", []string{`a={"k":1}; __gate=1.a; b=1`}, `a={"k":1}; b=1`},
+		{"non-ascii value", []string{"a=中文; __gate=1.a; b=1"}, "a=中文; b=1"},
+		{"brackets in name", []string{"a[0]=1; __gate=1.a; b=1"}, "a[0]=1; b=1"},
+		{"space and comma", []string{"a=x y; __gate=1.a; b=x,y"}, "a=x y; b=x,y"},
+		{"no equals sign", []string{"flag; __gate=1.a; b=1"}, "flag; b=1"},
+		{"unparsable gate", []string{`__gate="x; __gate; __gate = 1.a;__gate=中; b=1`}, "b=1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
