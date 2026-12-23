@@ -119,7 +119,10 @@
 /container/envs/add list=gate key=UPSTREAM_SERVER_NAME value=$domain
 /container/envs/add list=gate key=ALLOWED_HOSTS     value=$domain
 /container/envs/add list=gate key=BLOCKLIST_LISTEN  value="172.17.0.2:9090"
-# Other variables (CERT_FILE, KEY_FILE, GOMEMLIMIT, SESSION_HOURS, etc.) use their defaults; see docs/configuration.md
+# Set explicitly: a missing certificate then stops the container with "load cert" instead of silently serving plain HTTP
+/container/envs/add list=gate key=CERT_FILE         value="/cert/fullchain.pem"
+/container/envs/add list=gate key=KEY_FILE          value="/cert/privkey.pem"
+# Other variables (GOMEMLIMIT, SESSION_HOURS, etc.) use their defaults; see docs/configuration.md
 /container/mounts/add list=gate-cert src="$disk/gate/cert" dst=/cert mode=ro
 /container/add remote-image=$image check-certificate=yes interface=veth-gate envlists=gate \
     mountlists=gate-cert root-dir="$disk/gate/root" dns=172.17.0.1 \
@@ -155,10 +158,11 @@
     } do={ :log warning "gate-blocklist: $e" }
 }
 /system/scheduler/add name=gate-blocklist interval=1m on-event=gate-blocklist comment="gate"
+# Only 443: a blocked address can still reach the VPN, and replies to connections from the LAN still come in
 /ip/firewall/raw/add chain=prerouting in-interface-list=WAN src-address-list=gate-block \
-    action=drop comment="gate: blocklist"
+    protocol=tcp dst-port=443 action=drop comment="gate: blocklist"
 /ipv6/firewall/raw/add chain=prerouting in-interface-list=WAN src-address-list=gate-block \
-    action=drop comment="gate: blocklist"
+    protocol=tcp dst-port=443 action=drop comment="gate: blocklist"
 
 :put "OK. After /container/print shows stopped (download and extraction finished) and the certificate has been pushed, run:"
 :put "/container/start [find comment=\"gate\"]"

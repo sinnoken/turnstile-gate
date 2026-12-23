@@ -77,7 +77,7 @@ The configuration file creates:
 | input rules | The container can only query the router's DNS (IPv4); everything else is dropped |
 | User | `gatecert` (NAS IP only, file transfer permissions only), used by DSM to push the certificate |
 | container | envs (including `BLOCKLIST_LISTEN=172.17.0.2:9090`), mount `<disk>/gate/cert` → `/cert`, start on boot |
-| Blocklist | script `gate-blocklist`, scheduler `gate-blocklist` that runs every minute, raw rules in `/ip` and `/ipv6` (drop address-list `gate-block`); forward blocks other hosts from connecting to 9090, input accepts the blocklist replies. See [Blocklist](#blocklist-router-side) |
+| Blocklist | script `gate-blocklist`, scheduler `gate-blocklist` that runs every minute, raw rules in `/ip` and `/ipv6` (drop address-list `gate-block` on port 443); forward blocks other hosts from connecting to 9090, input accepts the blocklist replies. See [Blocklist](#blocklist-router-side) |
 
 The comment of every item contains `gate` (scripts have no comment and are identified by the name `gate-blocklist`), so you can find them later with `find comment~"gate"`.
 
@@ -202,7 +202,7 @@ Then paste the following (paste the whole block at once; the `:local` variables 
 /ipv6/firewall/filter/add place-before=$i6Top chain=input action=drop \
     src-address=fd17::/64 comment="gate: no router access"
 /ipv6/firewall/raw/add chain=prerouting in-interface-list=WAN src-address-list=gate-block \
-    action=drop comment="gate: blocklist"
+    protocol=tcp dst-port=443 action=drop comment="gate: blocklist"
 }
 ```
 
@@ -225,7 +225,7 @@ The gate decides which IPs to block (for events and durations, see [blocking.md]
 | env | `BLOCKLIST_LISTEN=172.17.0.2:9090` (see [Configuration](configuration.md)), listens only on the container subnet. The WAN only forwards 443, so 9090 is not reachable from the internet |
 | script `gate-blocklist` | Pulls the list with `/tool/fetch`, parses the JSON with `:deserialize`, and writes each IP to the address-list `gate-block` (IPv6 `/64`s, whose `ip` contains `:`, go to `/ipv6/firewall/address-list`; others go to `/ip/firewall/address-list`), with `timeout` = remaining seconds and comment = `gate: <event> #<strike>`; if the entry already exists, its timeout is updated |
 | scheduler `gate-blocklist` | Runs every 1 minute |
-| raw rule `gate: blocklist` | One each in `/ip/firewall/raw` and `/ipv6/firewall/raw`: `chain=prerouting in-interface-list=WAN src-address-list=gate-block action=drop` |
+| raw rule `gate: blocklist` | One each in `/ip/firewall/raw` and `/ipv6/firewall/raw`: `chain=prerouting in-interface-list=WAN src-address-list=gate-block protocol=tcp dst-port=443 action=drop`. Only 443, so that a blocked address can still use the VPN and replies to connections from the LAN still come in |
 | forward rule `gate: blocklist router only` | Blocks other LAN hosts from connecting to `172.17.0.2:9090` (the router's own pull uses output and is not affected). Can be removed if not needed |
 | input rule `gate: blocklist replies` | Accepts packets the container sends back to the router (`gate: no router access` drops all input from the container subnet) |
 
@@ -281,7 +281,8 @@ Then paste the following (directly into the terminal, or save it as a `.rsc` and
     } do={ :log warning "gate-blocklist: $e" }
 }
 /system/scheduler/add name=gate-blocklist interval=1m on-event=gate-blocklist comment="gate"
-/ip/firewall/raw/add chain=prerouting in-interface-list=WAN src-address-list=gate-block     action=drop comment="gate: blocklist"
+/ip/firewall/raw/add chain=prerouting in-interface-list=WAN src-address-list=gate-block \
+    protocol=tcp dst-port=443 action=drop comment="gate: blocklist"
 ```
 
 For the IPv6 raw rule and the other IPv6 settings, see [Add IPv6 to a deployed router](#add-ipv6-to-a-deployed-router).
@@ -320,7 +321,16 @@ The envs, mounts, network and start on boot are all kept; only the image is repl
 /container/envs/add list=gate key=ALLOWED_HOSTS        value="your-domain"
 ```
 
-If `CERT_FILE`, `KEY_FILE`, `SESSION_HOURS` and `GOMEMLIMIT` are the same as the defaults in [Configuration](configuration.md), you can remove them and leave them unset.
+Routers deployed with an older configuration file should also stop the container on a missing certificate instead of serving plain HTTP, and limit the blocklist rule to 443 (older rules drop every packet from a blocked address, including VPN connections):
+
+```
+/container/envs/add list=gate key=CERT_FILE value="/cert/fullchain.pem"
+/container/envs/add list=gate key=KEY_FILE  value="/cert/privkey.pem"
+/ip/firewall/raw/set   [find comment="gate: blocklist"] protocol=tcp dst-port=443
+/ipv6/firewall/raw/set [find comment="gate: blocklist"] protocol=tcp dst-port=443
+```
+
+If `SESSION_HOURS` and `GOMEMLIMIT` are the same as the defaults in [Configuration](configuration.md), you can remove them and leave them unset.
 
 After the update, check that `/log/print where topics~"container"` has `"msg":"start"`, then open the verification page once from the internet and log in to DSM.
 
