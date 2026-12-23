@@ -489,6 +489,35 @@ func TestBlockListener(t *testing.T) {
 	}
 }
 
+func TestStripGateCookie(t *testing.T) {
+	cases := []struct {
+		name string
+		in   []string // 每個元素是一個 Cookie 標頭（HTTP/2 可能拆成多個）
+		want string
+	}{
+		{"no cookie", nil, ""},
+		{"only gate", []string{"__gate=1.a"}, ""},
+		{"no gate", []string{"id=abc; lang=zh-TW"}, "id=abc; lang=zh-TW"},
+		{"gate between others", []string{"id=abc; __gate=1.a; lang=zh-TW"}, "id=abc; lang=zh-TW"},
+		{"duplicate gate", []string{"__gate=1.a; id=abc; __gate=junk"}, "id=abc"},
+		{"split headers", []string{"id=abc", "__gate=1.a", "lang=zh-TW"}, "id=abc; lang=zh-TW"},
+		{"similar names kept", []string{"__gate2=x; __gate=1.a; x__gate=y; __GATE=z"}, "__gate2=x; x__gate=y; __GATE=z"},
+		{"quoted and base64 values", []string{`a="q"; __gate=1.a; b=eA==`}, `a="q"; b=eA==`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/", nil)
+			for _, v := range c.in {
+				r.Header.Add("Cookie", v)
+			}
+			stripGateCookie(r)
+			if got := strings.Join(r.Header.Values("Cookie"), "; "); got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestHandler(t *testing.T) {
 	freshBlocker(t)
 	defer func(old []string) { allowedHosts = old }(allowedHosts)
