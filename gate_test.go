@@ -556,6 +556,55 @@ func TestStripGateCookie(t *testing.T) {
 	}
 }
 
+// DSM trusts the IP headers sent by the gate, so nothing the client sends in them may get through
+func TestProxyHeaders(t *testing.T) {
+	var got http.Header
+	var gotHost string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, gotHost = r.Header.Clone(), r.Host
+	}))
+	defer up.Close()
+	defer func(u *url.URL) { upstream = u }(upstream)
+	upstream, _ = url.Parse(up.URL)
+
+	const forged = "198.51.100.66"
+	r := httptest.NewRequest("GET", "/x", nil)
+	r.Host = "nas.example.com"
+	r.RemoteAddr = "203.0.113.5:1234"
+	for _, h := range []string{
+		"X-Real-IP", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Client-IP",
+		"True-Client-IP", "X-Cluster-Client-IP", "CF-Connecting-IP", "X-Original-Forwarded-For",
+	} {
+		r.Header.Set(h, forged)
+	}
+	r.Header.Set("Cookie", cookieName+"=secret; id=1")
+	rec := httptest.NewRecorder()
+	newProxy().ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", rec.Code)
+	}
+
+	if gotHost != "nas.example.com" {
+		t.Errorf("Host = %q", gotHost)
+	}
+	for h, want := range map[string]string{
+		"X-Real-IP":         "203.0.113.5",
+		"X-Forwarded-For":   "203.0.113.5",
+		"X-Forwarded-Proto": "https",
+		"X-Forwarded-Host":  "nas.example.com",
+		"Cookie":            "id=1",
+	} {
+		if v := got.Values(h); len(v) != 1 || v[0] != want {
+			t.Errorf("%s = %q, want %q", h, v, want)
+		}
+	}
+	for h, v := range got {
+		if strings.Contains(strings.Join(v, ","), forged) {
+			t.Errorf("forged value reached the upstream in %s", h)
+		}
+	}
+}
+
 func TestHandler(t *testing.T) {
 	freshBlocker(t)
 	defer func(old []string) { allowedHosts = old }(allowedHosts)

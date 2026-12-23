@@ -103,15 +103,9 @@ func fatal(msg string, err error) {
 	os.Exit(1)
 }
 
-func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel})))
-	if err := loadConfig(); err != nil {
-		fatal("config", err)
-	}
-	if insecure && serverName != "" {
-		slog.Warn("UPSTREAM_SERVER_NAME is set, ignoring UPSTREAM_INSECURE", "server_name", serverName)
-	}
-	proxy := &httputil.ReverseProxy{
+// Reads the settings when called, so call it after loadConfig
+func newProxy() *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(upstream)
 			r.Out.Host = r.In.Host
@@ -141,10 +135,20 @@ func main() {
 			w.WriteHeader(http.StatusBadGateway)
 		},
 	}
+}
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: logLevel})))
+	if err := loadConfig(); err != nil {
+		fatal("config", err)
+	}
+	if insecure && serverName != "" {
+		slog.Warn("UPSTREAM_SERVER_NAME is set, ignoring UPSTREAM_INSECURE", "server_name", serverName)
+	}
 
 	srv := &http.Server{
 		Addr:              listen,
-		Handler:           newHandler(proxy),
+		Handler:           newHandler(newProxy()),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
